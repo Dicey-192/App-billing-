@@ -536,7 +536,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                   <span className="uppercase">Total Amount Paid</span>
                   <span className="font-mono text-sm">{formatCurrency(viewingBilling.paidAmount)}</span>
                 </div>
-                <div className="flex justify-between items-center text-xs font-black text-rose-400 pt-2 border-t border-white/5">
+                <div className={cn("flex justify-between items-center text-xs font-black pt-2 border-t border-white/5", viewingBilling.outstandingBalance <= 0 ? "text-emerald-400" : "text-rose-400")}>
                   <span className="uppercase">Remaining Outstanding Balance</span>
                   <span className="font-mono text-base">{formatCurrency(viewingBilling.outstandingBalance)}</span>
                 </div>
@@ -941,7 +941,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
             const isPaid = remaining <= 0;
             const isPartial = !isPaid && paidAmount > 0;
             const isOverdue = !isPaid && paidAmount === 0;
-            const isHighArrears = remaining >= 5000 || (t.rent > 0 && remaining > t.rent);
+            const isHighArrears = !isPaid && (remaining >= 5000 || (t.rent > 0 && remaining > t.rent));
             const initials = t.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
 
             // Progress bar calculations
@@ -997,20 +997,18 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Right side: 18px Bold Outstanding amount + 12px Regular off-white (#9CA3AF) label */}
+                  {/* Right side: 18px Bold Remaining amount + 12px Regular off-white (#9CA3AF) Remaining label */}
                   <div className="text-right shrink-0">
                     <span className="text-xs text-[#9CA3AF] font-medium block">
-                      {isPaid ? "Settled" : "Outstanding"}
+                      Remaining
                     </span>
                     <span className={cn(
                       "text-lg font-bold font-mono tracking-tight",
-                      isPaid
+                      remaining <= 0
                         ? "text-emerald-400"
-                        : isPartial
-                        ? "text-amber-400"
                         : "text-red-500"
                     )}>
-                      {formatCurrency(outstanding)}
+                      {formatCurrency(remaining)}
                     </span>
                   </div>
                 </div>
