@@ -368,25 +368,43 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
 
       {/* 7. High-Contrast Obsidian Total Amount Due Box */}
       <div
-        className="mt-4 bg-[#0A0A0A] text-[#FFFFFF] rounded-[10px] flex items-center justify-between gap-4"
+        className="mt-4 bg-[#0A0A0A] text-[#FFFFFF] rounded-[10px] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 overflow-visible"
         style={{
           backgroundColor: '#0A0A0A',
           color: '#FFFFFF',
-          padding: '14px 16px',
+          borderRadius: '10px',
+          padding: '16px 18px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          columnGap: '16px',
+          rowGap: '4px',
+          overflow: 'visible',
           WebkitPrintColorAdjust: 'exact',
           printColorAdjust: 'exact',
         }}
       >
         <span
-          className="text-[13px] font-bold uppercase text-[#FFFFFF] leading-tight whitespace-nowrap"
-          style={{ letterSpacing: '0.05em' }}
+          className="text-[12px] sm:text-[13px] font-bold uppercase text-[#FFFFFF] whitespace-nowrap shrink-0"
+          style={{
+            letterSpacing: '0.05em',
+            lineHeight: 1.25,
+            flexShrink: 0,
+          }}
         >
           TOTAL AMOUNT DUE
         </span>
         <span
           data-receipt-field="total-amount-due"
-          className="text-[20px] font-extrabold text-[#FFFFFF] text-right whitespace-nowrap shrink-0 leading-none"
-          style={{ ...tabularStyle, fontWeight: 800 }}
+          className="font-extrabold text-[#FFFFFF] text-right whitespace-nowrap overflow-visible ml-auto"
+          style={{
+            ...tabularStyle,
+            fontSize: 'clamp(16px, 4.5vw, 20px)',
+            fontWeight: 800,
+            lineHeight: 1.25,
+            overflow: 'visible',
+          }}
         >
           {formatRupee(totalAmountDue)}
         </span>
