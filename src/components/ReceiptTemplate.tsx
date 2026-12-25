@@ -328,47 +328,9 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
         </div>
       </div>
 
-      {/* 5. Current Cycle Subtotal Bar */}
+      {/* 5. High-Contrast Obsidian Total Amount Due Box */}
       <div
-        className="my-4 bg-[#F6F6F5] rounded-[8px] flex items-center justify-between gap-4"
-        style={{
-          backgroundColor: '#F6F6F5',
-          padding: '10px 14px',
-          WebkitPrintColorAdjust: 'exact',
-          printColorAdjust: 'exact',
-        }}
-      >
-        <span
-          className="text-[11px] font-medium uppercase text-[#52525B]"
-          style={{ letterSpacing: '0.06em' }}
-        >
-          CURRENT CYCLE SUBTOTAL
-        </span>
-        <span
-          className="text-[14px] font-bold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
-          style={tabularStyle}
-        >
-          {formatRupee(currentSubtotal)}
-        </span>
-      </div>
-
-      {/* 6. Payment Received Row (pure monochrome carbon black) */}
-      <div className="flex items-baseline justify-between gap-4 py-[10px]">
-        <span className="text-[14px] font-medium text-[#18181B]">
-          Payment Received
-        </span>
-        <span
-          data-receipt-field="payment-received"
-          className="text-[14px] font-bold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
-          style={tabularStyle}
-        >
-          {formatRupee(paidVal)}
-        </span>
-      </div>
-
-      {/* 7. High-Contrast Obsidian Total Amount Due Box */}
-      <div
-        className="mt-4 bg-[#0A0A0A] text-[#FFFFFF] rounded-[10px] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 overflow-visible"
+        className="mt-5 bg-[#0A0A0A] text-[#FFFFFF] rounded-[10px] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 overflow-visible"
         style={{
           backgroundColor: '#0A0A0A',
           color: '#FFFFFF',
