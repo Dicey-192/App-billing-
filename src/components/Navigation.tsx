@@ -41,8 +41,12 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
   const fab = getFabConfig();
   const FabIcon = fab.icon;
 
-  // Hide floating dock while the mobile virtual keyboard is open so inputs remain unobstructed
+  // Hide floating dock while the mobile virtual keyboard or any modal is open so inputs/footers remain unobstructed
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(() =>
+    typeof document !== 'undefined' && document.body.dataset.modalOpen === 'true'
+  );
+
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
@@ -55,7 +59,18 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
     return () => vv.removeEventListener('resize', handleResize);
   }, []);
 
-  if (isKeyboardOpen) return null;
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncModalState = () => {
+      setIsModalOpen(document.body.dataset.modalOpen === 'true');
+    };
+    syncModalState();
+    const observer = new MutationObserver(syncModalState);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-modal-open'] });
+    return () => observer.disconnect();
+  }, []);
+
+  if (isKeyboardOpen || isModalOpen) return null;
 
   return (
     <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md select-none">

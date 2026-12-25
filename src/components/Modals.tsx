@@ -1,81 +1,149 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Property, Tenant, ExpenseItem, PaymentRecord, HistoryTenantSnapshot, ManualOverrides, BillingVerificationIssue } from '../types';
 import { generateId, cn, formatCurrency, getTenantBillingDetails, formatMonthStr } from '../lib/utils';
 import { X, Plus, Trash2, Home, Users, Zap, Droplets, CreditCard, Upload, Download, Calendar, Clipboard, ArrowDownUp, Check, AlertTriangle, LayoutList, History as HistoryIcon, IndianRupee, CheckCircle2, Edit2, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
+let activeModalCount = 0;
+
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  subtitle?: string;
+  variant?: 'default' | 'monochrome';
   children: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
 }
 
-const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, footer, className }) => {
+const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, subtitle, variant = 'default', children, footer, className }) => {
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     if (isOpen) {
+      activeModalCount += 1;
+      document.body.dataset.modalOpen = 'true';
       window.addEventListener('keydown', handleEsc);
       document.body.style.overflow = 'hidden';
+      return () => {
+        window.removeEventListener('keydown', handleEsc);
+        activeModalCount = Math.max(0, activeModalCount - 1);
+        if (activeModalCount === 0) {
+          delete document.body.dataset.modalOpen;
+          document.body.style.overflow = '';
+        }
+      };
     }
-    return () => {
-      window.removeEventListener('keydown', handleEsc);
-      document.body.style.overflow = '';
-    };
+    return undefined;
   }, [isOpen, onClose]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  const isMono = variant === 'monochrome';
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain">
+        <div
+          className={cn(
+            "fixed inset-0 z-[100] flex justify-center overflow-hidden overscroll-contain",
+            isMono ? "items-end sm:items-center p-0 sm:p-4" : "items-center p-2 sm:p-4 overflow-y-auto"
+          )}
+        >
           <motion.div 
             initial={{ opacity: 0 }} 
             animate={{ opacity: 1 }} 
             exit={{ opacity: 0 }} 
             onClick={onClose}
-            className="fixed inset-0 bg-slate-950/75 backdrop-blur-md" 
+            className={cn(
+              "fixed inset-0",
+              isMono ? "bg-black/80 backdrop-blur-sm" : "bg-slate-950/75 backdrop-blur-md"
+            )}
           />
           <motion.div 
-            initial={{ opacity: 0, scale: 0.96, y: 15 }} 
+            initial={{ opacity: 0, scale: isMono ? 0.98 : 0.96, y: isMono ? 20 : 15 }} 
             animate={{ opacity: 1, scale: 1, y: 0 }} 
-            exit={{ opacity: 0, scale: 0.96, y: 15 }} 
-            transition={{ type: "spring", duration: 0.3, bounce: 0 }}
+            exit={{ opacity: 0, scale: isMono ? 0.98 : 0.96, y: isMono ? 20 : 15 }} 
+            transition={{ type: "spring", duration: 0.26, bounce: 0 }}
             className={cn(
-              "relative bg-[#111111] border border-white/10 rounded-2xl sm:rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.6)] w-full overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh] my-auto",
-              className ? className : (title.includes("Bulk") || title.includes("Summary") || title.includes("Historical") ? "max-w-5xl" : "max-w-lg")
+              "relative w-full overflow-hidden flex flex-col",
+              isMono
+                ? "bg-[#0A0A0A] border border-[#262626] rounded-t-[16px] sm:rounded-[16px] shadow-[0_24px_64px_rgba(0,0,0,0.85)] max-h-[92vh] max-w-lg"
+                : "bg-[#111111] border border-white/10 rounded-2xl sm:rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.6)] max-h-[92dvh] sm:max-h-[88dvh] my-auto",
+              className ? className : (!isMono && (title.includes("Bulk") || title.includes("Summary") || title.includes("Historical")) ? "max-w-5xl" : "max-w-lg")
             )}
           >
-            {/* Header: compact, never cramped */}
-            <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-b border-white/10 flex items-center justify-between bg-white/[0.03] shrink-0">
-              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate pr-2">{title}</h3>
+            {/* Header */}
+            <div
+              className={cn(
+                "shrink-0 flex items-center justify-between gap-3",
+                isMono
+                  ? "px-4 py-3 border-b border-[#1F1F1F] bg-[#0A0A0A]"
+                  : "px-5 py-3.5 sm:px-6 sm:py-4 border-b border-white/10 bg-white/[0.03]"
+              )}
+            >
+              <div className="min-w-0 flex-1">
+                <h3
+                  className={cn(
+                    isMono
+                      ? "text-[16px] font-bold text-white leading-tight tracking-tight"
+                      : "text-base sm:text-lg font-bold text-white tracking-tight truncate pr-2"
+                  )}
+                >
+                  {title}
+                </h3>
+                {subtitle && (
+                  <p className="text-[12px] text-[#A1A1AA] leading-snug mt-0.5 break-words font-normal">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
               <button 
+                type="button"
                 onClick={onClose} 
-                className="p-1.5 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
+                className={cn(
+                  "rounded-xl transition-colors cursor-pointer shrink-0 flex items-center justify-center",
+                  isMono
+                    ? "w-11 h-11 -mr-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#1A1A1A]"
+                    : "p-1.5 hover:bg-white/10 text-slate-400 hover:text-white"
+                )}
                 aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Scrollable Form / Content Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto custom-scrollbar flex-1 overscroll-contain min-h-0">
+            {/* Scrollable Body */}
+            <div
+              className={cn(
+                "overflow-y-auto custom-scrollbar flex-1 overscroll-contain min-h-0",
+                isMono ? "p-4 pb-6 bg-[#0A0A0A]" : "p-4 sm:p-6"
+              )}
+            >
               {children}
             </div>
 
-            {/* Sticky/Fixed Footer if passed */}
+            {/* Sticky Footer */}
             {footer && (
-              <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-t border-white/10 bg-[#141414] shrink-0">
+              <div
+                className={cn(
+                  "shrink-0",
+                  isMono
+                    ? "px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] border-t border-[#1F1F1F] bg-[#0A0A0A]"
+                    : "px-5 py-3.5 sm:px-6 sm:py-4 border-t border-white/10 bg-[#141414]"
+                )}
+              >
                 {footer}
               </div>
             )}
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
 
@@ -2278,9 +2346,10 @@ export const EditTenantContractModal: React.FC<{
   onClose: () => void;
   tenant: Tenant;
   property: Property;
+  activeMonth?: string;
   onUpdateTenant: (tenantId: string, updates: Partial<Tenant>) => void;
   showToast?: (msg: string, type?: string) => void;
-}> = ({ isOpen, onClose, tenant, property, onUpdateTenant, showToast }) => {
+}> = ({ isOpen, onClose, tenant, property, activeMonth, onUpdateTenant, showToast }) => {
   const elecRate = property?.electricRate || 0;
   const waterRate = property?.waterRate || 0;
 
@@ -2421,13 +2490,59 @@ export const EditTenantContractModal: React.FC<{
 
   if (!tenant) return null;
 
+  const shortId = (() => {
+    if (!tenant.id) return '';
+    let hash = 0;
+    const str = tenant.id + (activeMonth || 'cycle');
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash << 5) - hash + str.charCodeAt(i);
+      hash |= 0;
+    }
+    return String(Math.abs(hash % 90000) + 10000);
+  })();
+
+  const contractSubtitle = [
+    tenant.name,
+    tenant.roomNumber ? `Room ${tenant.roomNumber}` : null,
+    shortId || null
+  ].filter(Boolean).join(' • ');
+
+  const monoInputClass =
+    'w-full bg-[#0A0A0A] border border-[#2A2A2A] rounded-lg px-3 py-2 font-mono text-sm font-semibold tabular-nums text-white placeholder-[#71717A] focus:outline-none focus:border-[#52525B] transition-colors';
+  const monoLabelClass =
+    'text-[11px] uppercase font-semibold text-[#A1A1AA] tracking-wider block';
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Edit Tenant Contract — ${tenant.name}`}>
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="monochrome"
+      title="Edit Contract"
+      subtitle={contractSubtitle}
+      footer={
+        <div className="flex items-center gap-[10px]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 h-11 px-4 bg-[#1A1A1A] hover:bg-[#262626] border border-[#2E2E2E] text-[#E4E4E7] text-xs font-semibold uppercase tracking-wider rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="edit-contract-form"
+            className="flex-[2] h-11 px-4 bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0A0A0A] text-xs font-bold uppercase tracking-wider rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Save Changes
+          </button>
+        </div>
+      }
+    >
+      <form id="edit-contract-form" onSubmit={handleSubmit} className="space-y-3">
         
-        {/* Contract Base Rent */}
-        <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-2">
-          <label className="text-xs uppercase font-extrabold text-amber-400 tracking-wider block">
+        {/* 1. Contract Base Rent */}
+        <div className="bg-[#121212] px-[14px] py-3 rounded-xl border border-[#262626] space-y-1.5">
+          <label className={monoLabelClass}>
             Contract Base Rent (₹)
           </label>
           <input
@@ -2436,24 +2551,25 @@ export const EditTenantContractModal: React.FC<{
             step="any"
             value={baseRent}
             onChange={e => setBaseRent(Number(e.target.value))}
-            className="input bg-[#0D0D0D] border-white/10 font-mono text-base font-bold text-white w-full focus:border-amber-500"
+            className={cn(monoInputClass, 'text-[15px] font-bold')}
           />
         </div>
 
-        {/* Electricity Charges Section */}
-        <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="text-xs uppercase font-extrabold text-amber-400 tracking-wider flex items-center gap-1.5">
-              ⚡ Electricity Charges
+        {/* 2. Electricity Charges */}
+        <div className="bg-[#121212] px-[14px] py-3 rounded-xl border border-[#262626] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] uppercase font-semibold text-[#A1A1AA] tracking-wider flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
+              Electricity Charges
             </span>
-            <span className="text-[11px] font-mono text-amber-300 font-bold bg-amber-500/10 px-2 py-0.5 rounded-lg border border-amber-500/20">
-              Readings: {prevElec} → {currElec} ({elecUnits} Units @ ₹{elecRate.toFixed(2)}/U)
+            <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] whitespace-nowrap">
+              {elecUnits} Units × ₹{elecRate.toFixed(2)}/unit
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+          <div className="grid grid-cols-2 gap-[10px]">
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold text-[#71717A] tracking-wider block">
                 Previous Reading
               </label>
               <input
@@ -2461,11 +2577,11 @@ export const EditTenantContractModal: React.FC<{
                 step="any"
                 value={prevElec}
                 onChange={e => handleElecReadingChange(Number(e.target.value), currElec)}
-                className="input bg-[#0D0D0D] border-white/10 font-mono text-xs text-white w-full"
+                className={monoInputClass}
               />
             </div>
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold text-[#71717A] tracking-wider block">
                 Current Reading
               </label>
               <input
@@ -2473,13 +2589,13 @@ export const EditTenantContractModal: React.FC<{
                 step="any"
                 value={currElec}
                 onChange={e => handleElecReadingChange(prevElec, Number(e.target.value))}
-                className="input bg-[#0D0D0D] border-white/10 font-mono text-xs text-white w-full"
+                className={monoInputClass}
               />
             </div>
           </div>
 
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+          <div className="space-y-1">
+            <label className="text-[10px] uppercase font-semibold text-[#71717A] tracking-wider block">
               Calculated / Override Electricity Charge (₹)
             </label>
             <input
@@ -2487,25 +2603,26 @@ export const EditTenantContractModal: React.FC<{
               step="any"
               value={elecCharges}
               onChange={e => setElecCharges(Number(e.target.value))}
-              className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-amber-300 w-full"
+              className={monoInputClass}
             />
           </div>
         </div>
 
-        {/* Water Charges Section */}
-        <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="text-xs uppercase font-extrabold text-cyan-400 tracking-wider flex items-center gap-1.5">
-              💧 Water Charges
+        {/* 3. Water Charges */}
+        <div className="bg-[#121212] px-[14px] py-3 rounded-xl border border-[#262626] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] uppercase font-semibold text-[#A1A1AA] tracking-wider flex items-center gap-1.5">
+              <Droplets className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
+              Water Charges
             </span>
-            <span className="text-[11px] font-mono text-cyan-300 font-bold bg-cyan-500/10 px-2 py-0.5 rounded-lg border border-cyan-500/20">
-              Readings: {prevWater} → {currWater} ({waterUnits} Units @ ₹{waterRate.toFixed(2)}/U)
+            <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] whitespace-nowrap">
+              {waterUnits} Units × ₹{waterRate.toFixed(2)}/unit
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+          <div className="grid grid-cols-2 gap-[10px]">
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold text-[#71717A] tracking-wider block">
                 Previous Reading
               </label>
               <input
@@ -2513,11 +2630,11 @@ export const EditTenantContractModal: React.FC<{
                 step="any"
                 value={prevWater}
                 onChange={e => handleWaterReadingChange(Number(e.target.value), currWater)}
-                className="input bg-[#0D0D0D] border-white/10 font-mono text-xs text-white w-full"
+                className={monoInputClass}
               />
             </div>
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold text-[#71717A] tracking-wider block">
                 Current Reading
               </label>
               <input
@@ -2525,13 +2642,13 @@ export const EditTenantContractModal: React.FC<{
                 step="any"
                 value={currWater}
                 onChange={e => handleWaterReadingChange(prevWater, Number(e.target.value))}
-                className="input bg-[#0D0D0D] border-white/10 font-mono text-xs text-white w-full"
+                className={monoInputClass}
               />
             </div>
           </div>
 
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+          <div className="space-y-1">
+            <label className="text-[10px] uppercase font-semibold text-[#71717A] tracking-wider block">
               Calculated / Override Water Charge (₹)
             </label>
             <input
@@ -2539,96 +2656,88 @@ export const EditTenantContractModal: React.FC<{
               step="any"
               value={waterCharges}
               onChange={e => setWaterCharges(Number(e.target.value))}
-              className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-cyan-300 w-full"
+              className={monoInputClass}
             />
           </div>
         </div>
 
-        {/* Opening Arrears, Advance & Other Fees */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-1">
-            <label className="text-[10px] uppercase font-bold text-rose-400 tracking-wider block">
-              Opening Arrears (₹)
-            </label>
-            <input
-              type="number"
-              step="any"
-              value={openingBalance}
-              onChange={e => setOpeningBalance(Number(e.target.value))}
-              className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-rose-300 w-full"
-            />
-          </div>
-
-          <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-1">
-            <label className="text-[10px] uppercase font-bold text-white tracking-wider block">
-              Advance / Prepaid (₹)
-            </label>
-            <input
-              type="number"
-              step="any"
-              value={advanceAmount}
-              onChange={e => setAdvanceAmount(Number(e.target.value))}
-              className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-white w-full"
-            />
-          </div>
-
-          <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-1">
-            <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-              Other Fees & Charges (₹)
-            </label>
-            <input
-              type="number"
-              step="any"
-              value={otherFees}
-              onChange={e => setOtherFees(Number(e.target.value))}
-              className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-white w-full"
-            />
-          </div>
-        </div>
-
-        {/* Summary Card */}
-        <div className="p-4 bg-[#111111] rounded-2xl border border-white/10 space-y-3 font-mono">
-          <div className="flex justify-between items-center text-xs font-black">
-            <span className="text-white uppercase font-sans">TOTAL PERIOD BILLING</span>
-            <span className="text-base text-white font-bold">₹{totalPeriodBilling.toLocaleString()}</span>
-          </div>
-
-          <div className="flex justify-between items-center text-xs font-black">
-            <span className="text-white uppercase font-sans">TOTAL AMOUNT PAID</span>
-            <div className="w-36">
+        {/* 4. Arrears, Advance & Other Fees */}
+        <div className="bg-[#121212] px-[14px] py-3 rounded-xl border border-[#262626]">
+          <div className="grid grid-cols-2 gap-[10px]">
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold text-[#A1A1AA] tracking-wider block">
+                Opening Arrears (₹)
+              </label>
               <input
                 type="number"
                 step="any"
-                value={paidAmount}
-                onChange={e => setPaidAmount(Number(e.target.value))}
-                className="input bg-[#0D0D0D] border-white/40 text-white font-mono text-right font-bold text-sm w-full py-1 px-2"
+                value={openingBalance}
+                onChange={e => setOpeningBalance(Number(e.target.value))}
+                className={monoInputClass}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold text-[#A1A1AA] tracking-wider block">
+                Advance / Prepaid (₹)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={advanceAmount}
+                onChange={e => setAdvanceAmount(Number(e.target.value))}
+                className={monoInputClass}
+              />
+            </div>
+
+            <div className="space-y-1 col-span-2">
+              <label className="text-[10px] uppercase font-semibold text-[#A1A1AA] tracking-wider block">
+                Other Fees & Charges (₹)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={otherFees}
+                onChange={e => setOtherFees(Number(e.target.value))}
+                className={monoInputClass}
               />
             </div>
           </div>
+        </div>
 
-          <div className="flex justify-between items-center text-xs font-black pt-2 border-t border-white/10">
-            <span className="text-slate-300 uppercase font-sans">REMAINING OUTSTANDING BALANCE</span>
-            <span className={`text-lg font-black ${remainingOutstanding > 0 ? 'text-rose-400' : 'text-white'}`}>
+        {/* 5. Totals Summary Block */}
+        <div className="bg-[#121212] px-[14px] py-3 rounded-xl border border-[#262626] space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] uppercase font-semibold tracking-wider text-[#A1A1AA]">
+              Total Period Billing
+            </span>
+            <span className="text-[15px] font-bold font-mono tabular-nums text-white whitespace-nowrap">
+              ₹{totalPeriodBilling.toLocaleString()}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="contract-paid-amount" className="text-[11px] uppercase font-semibold tracking-wider text-[#A1A1AA]">
+              Total Amount Paid
+            </label>
+            <input
+              id="contract-paid-amount"
+              type="number"
+              step="any"
+              value={paidAmount}
+              onChange={e => setPaidAmount(Number(e.target.value))}
+              className="w-[110px] bg-[#0A0A0A] border border-[#2A2A2A] rounded-lg px-2.5 py-1.5 font-mono text-sm font-semibold tabular-nums text-white text-right focus:outline-none focus:border-[#52525B] transition-colors"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#1F1F1F]">
+            <span className="text-[11px] uppercase font-bold tracking-wider text-[#E4E4E7]">
+              Remaining Outstanding Balance
+            </span>
+            <span className="text-[18px] font-bold font-mono tabular-nums text-white whitespace-nowrap">
               ₹{remainingOutstanding.toLocaleString()}
             </span>
           </div>
-        </div>
-
-        {/* Actions */}
-        <div className="sticky bottom-0 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 p-4 bg-[#111111]/95 backdrop-blur-md border-t border-white/10 z-10 shrink-0 mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase rounded-xl transition-colors cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black uppercase rounded-xl transition-colors shadow-lg cursor-pointer"
-          >
-            Save Contract Changes
-          </button>
         </div>
 
       </form>

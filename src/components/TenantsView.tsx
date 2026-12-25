@@ -445,312 +445,300 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   }, [viewingTenant, viewingProperty]);
 
   if (viewingTenant && viewingBilling && viewingProperty) {
+    const paymentStatusLabel =
+      viewingBilling.outstandingBalance <= 0
+        ? 'Paid'
+        : viewingBilling.paidAmount > 0
+        ? 'Partial'
+        : 'Unpaid / Arrears';
+
+    const tenantPhone = viewingTenant.whatsappNumber || (viewingTenant as any).phone;
+    const initials = viewingTenant.name
+      .split(' ')
+      .map((n: string) => n[0])
+      .join('')
+      .substring(0, 2)
+      .toUpperCase();
+
     return (
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
-        className="space-y-6 text-left max-w-6xl mx-auto pb-12"
+        className="space-y-3 text-left max-w-4xl mx-auto pb-[110px]"
       >
-        {/* Top Navigation Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#111111] px-4 py-3.5 rounded-2xl border border-white/10">
+        {/* Compact Unboxed Header Bar (single edit action on right) */}
+        <div className="flex items-center justify-between gap-3 py-1">
           <button
             onClick={() => onBack ? onBack() : updateViewingTenantId(null)}
-            className="px-3.5 py-2 bg-[#181818] hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer w-fit"
+            className="h-9 px-2 -ml-2 rounded-lg text-[#E4E4E7] hover:text-white hover:bg-[#1A1A1A] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-white" />
-            Back to Tenants
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Back</span>
           </button>
 
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] font-mono uppercase text-[#A1A1AA] tracking-wider hidden sm:inline">
-              Tenant Details
-            </span>
+          <button
+            onClick={() => setShowEditContractModal(true)}
+            className="h-9 px-3 rounded-lg bg-[#1A1A1A] hover:bg-[#242424] border border-[#2A2A2A] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Edit2 className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
+            <span>Edit Contract</span>
+          </button>
+        </div>
+
+        {/* Section 1: Tenant Identity & Primary Actions Card */}
+        <div className="bg-[#141414] border border-[#222222] rounded-2xl p-4 space-y-3.5">
+          {/* Identity Row */}
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#1F1F1F] border border-[#2A2A2A] text-white font-bold text-sm uppercase flex items-center justify-center shrink-0">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-[18px] font-bold text-white leading-tight tracking-tight break-words">
+                  {viewingTenant.name}
+                </h2>
+                <span className="px-2 py-0.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-md text-[11px] font-mono font-semibold text-[#D4D4D8] whitespace-nowrap">
+                  RM {viewingTenant.roomNumber}
+                </span>
+              </div>
+              <p className="text-[12px] text-[#A1A1AA] mt-0.5 truncate">
+                {viewingProperty.name}
+                {tenantPhone ? ` • ${tenantPhone}` : ''}
+              </p>
+              <div className="mt-2">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#1F1F1F] border border-[#333333] text-[10px] font-semibold uppercase tracking-wider text-[#E4E4E7]">
+                  {paymentStatusLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Single Financial Summary Strip (no duplication in breakdown) */}
+          <div className="bg-[#101010] border border-[#262626] rounded-xl px-3.5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">
+                Outstanding Balance
+              </p>
+              <p className="text-[24px] font-bold font-mono tabular-nums text-white leading-tight mt-0.5">
+                {formatCurrency(viewingBilling.outstandingBalance)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 sm:gap-6 pt-2.5 sm:pt-0 border-t sm:border-t-0 sm:border-l border-[#222222] sm:pl-5 shrink-0">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">
+                  Total Billing
+                </p>
+                <p className="text-[13px] font-semibold font-mono tabular-nums text-[#E4E4E7] mt-0.5 whitespace-nowrap">
+                  {formatCurrency(viewingBilling.totalDue)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">
+                  Total Paid
+                </p>
+                <p className="text-[13px] font-semibold font-mono tabular-nums text-[#E4E4E7] mt-0.5 whitespace-nowrap">
+                  {formatCurrency(viewingBilling.paidAmount)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Compact Action Buttons */}
+          <div className="space-y-2.5">
             <button
-              onClick={() => setShowEditDetailsModal(true)}
-              className="px-3.5 py-2 bg-[#181818] hover:bg-white/10 border border-white/20 text-white rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer"
+              onClick={() => setPaymentModal({ open: true, tenant: viewingTenant, property: viewingProperty })}
+              className="w-full h-11 px-4 bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0A0A0A] font-bold text-xs tracking-wider uppercase rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Edit2 className="w-3.5 h-3.5" />
-              Edit Details
+              <CreditCard className="w-4 h-4 shrink-0" />
+              <span>Record Payment</span>
             </button>
+
+            <div className="grid grid-cols-2 gap-[10px]">
+              <button
+                onClick={() => shareViaWhatsApp(viewingTenant)}
+                className={cn(
+                  "h-10 px-3 bg-[#1A1A1A] hover:bg-[#242424] border border-[#2A2A2A] text-white font-semibold text-[11px] tracking-wider uppercase rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap",
+                  !downloadReceipt && "col-span-2"
+                )}
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-[#D4D4D8] shrink-0" />
+                <span>Send Bill</span>
+              </button>
+
+              {downloadReceipt && (
+                <button
+                  onClick={() => downloadReceipt(viewingTenant)}
+                  disabled={processingId === viewingTenant.id}
+                  className="h-10 px-3 bg-[#1A1A1A] hover:bg-[#242424] border border-[#2A2A2A] text-white font-semibold text-[11px] tracking-wider uppercase rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {processingId === viewingTenant.id ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-white animate-spin shrink-0" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5 text-[#D4D4D8] shrink-0" />
+                      <span>Receipt</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Tenant Profile Hero Card */}
-        <div className="bg-[#111111] p-5 sm:p-7 rounded-2xl border border-white/10 space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 text-white font-bold text-lg uppercase flex items-center justify-center shrink-0">
-                {viewingTenant.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight break-words">{viewingTenant.name}</h2>
-                  <span className="px-2.5 py-0.5 bg-white/5 border border-white/10 rounded-lg text-xs font-mono font-semibold text-[#D4D4D8] whitespace-nowrap">
-                    RM {viewingTenant.roomNumber}
-                  </span>
-                </div>
-                <p className="text-xs text-[#A1A1AA] font-medium mt-1">
-                  Property: <span className="text-white font-semibold">{viewingProperty.name}</span>
-                </p>
-                {(viewingTenant.whatsappNumber || (viewingTenant as any).phone) && (
-                  <p className="text-xs text-[#D4D4D8] font-mono font-medium mt-0.5">
-                    Phone / WhatsApp: {viewingTenant.whatsappNumber || (viewingTenant as any).phone}
-                  </p>
-                )}
-              </div>
-            </div>
+        {/* Section 2: Itemized Financial Breakdown (no duplicate totals) */}
+        <div className="bg-[#141414] border border-[#222222] rounded-2xl p-4 space-y-2.5">
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#A1A1AA] pb-2 border-b border-[#222222]">
+            Itemized Financial Breakdown
+          </h3>
 
-            <div className="flex flex-col items-start md:items-end justify-center shrink-0">
-              <span className="text-[10px] font-mono uppercase text-[#A1A1AA] tracking-widest mb-1">Payment Status</span>
-              <span className={cn(
-                "px-3.5 py-1 rounded-xl text-xs font-bold uppercase tracking-wider border",
-                viewingBilling.outstandingBalance <= 0
-                  ? "bg-white/12 border-white/25 text-white"
-                  : viewingBilling.paidAmount > 0
-                  ? "bg-white/8 border-white/15 text-[#E4E4E7]"
-                  : "bg-rose-500/10 border-rose-500/20 text-rose-400"
-              )}>
-                {viewingBilling.outstandingBalance <= 0 ? 'Fully Settled' : viewingBilling.paidAmount > 0 ? 'Partial Payment' : 'Unpaid / Arrears'}
+          <div className="space-y-2">
+            <div className="flex justify-between items-baseline gap-3 px-3 py-2.5 bg-[#101010] border border-[#262626] rounded-xl text-[13px]">
+              <span className="text-[#E4E4E7] font-medium">Contract Base Rent</span>
+              <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap shrink-0">
+                {formatCurrency(viewingBilling.baseRent)}
               </span>
             </div>
-          </div>
 
-          {/* Active Balance Overview Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-[#181818] p-6 rounded-2xl border border-white/5">
-            <div className="space-y-1">
-              <p className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest">Active Outstanding Balance</p>
-              <h3 className={cn(
-                "text-3xl font-black font-mono tracking-tight",
-                viewingBilling.outstandingBalance <= 0 ? "text-white" : "text-rose-400"
-              )}>
-                {formatCurrency(viewingBilling.outstandingBalance)}
-              </h3>
+            <div className="px-3 py-2.5 bg-[#101010] border border-[#262626] rounded-xl space-y-1">
+              <div className="flex justify-between items-baseline gap-3 text-[13px]">
+                <span className="text-[#E4E4E7] font-medium">Electricity Charges</span>
+                <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap shrink-0">
+                  {formatCurrency(viewingBilling.electricityCharges)}
+                </span>
+              </div>
+              <p className="text-[11px] font-mono text-[#71717A] leading-snug tabular-nums">
+                {viewingTenant.prevElecReading > 0 && viewingTenant.currElecReading < viewingTenant.prevElecReading
+                  ? `Prev: ${viewingTenant.prevElecReading} → Curr: ${viewingTenant.prevElecReading} (${viewingBilling.elecUnits} Units @ ${formatCurrency(viewingProperty.electricRate)}/unit)`
+                  : `Prev: ${viewingTenant.prevElecReading} → Curr: ${viewingTenant.currElecReading} (${viewingBilling.elecUnits} Units @ ${formatCurrency(viewingProperty.electricRate)}/unit)`}
+              </p>
             </div>
 
-            <div className="space-y-1">
-              <p className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest">Total Period Billing</p>
-              <h3 className="text-2xl font-black font-mono text-white tracking-tight">
-                {formatCurrency(viewingBilling.totalDue)}
-              </h3>
+            <div className="px-3 py-2.5 bg-[#101010] border border-[#262626] rounded-xl space-y-1">
+              <div className="flex justify-between items-baseline gap-3 text-[13px]">
+                <span className="text-[#E4E4E7] font-medium">Water Charges</span>
+                <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap shrink-0">
+                  {formatCurrency(viewingBilling.waterCharges)}
+                </span>
+              </div>
+              <p className="text-[11px] font-mono text-[#71717A] leading-snug tabular-nums">
+                {viewingTenant.prevWaterReading > 0 && viewingTenant.currWaterReading < viewingTenant.prevWaterReading
+                  ? `Prev: ${viewingTenant.prevWaterReading} → Curr: ${viewingTenant.prevWaterReading} (${viewingBilling.waterUnits} Units @ ${formatCurrency(viewingProperty.waterRate)}/unit)`
+                  : `Prev: ${viewingTenant.prevWaterReading} → Curr: ${viewingTenant.currWaterReading} (${viewingBilling.waterUnits} Units @ ${formatCurrency(viewingProperty.waterRate)}/unit)`}
+              </p>
             </div>
 
-            <div className="space-y-1">
-              <p className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest">Total Amount Paid</p>
-              <h3 className="text-2xl font-black font-mono text-white tracking-tight">
-                {formatCurrency(viewingBilling.paidAmount)}
-              </h3>
-            </div>
-          </div>
+            {viewingBilling.otherFees > 0 && (
+              <div className="flex justify-between items-baseline gap-3 px-3 py-2.5 bg-[#101010] border border-[#262626] rounded-xl text-[13px]">
+                <span className="text-[#E4E4E7] font-medium">Other Fees & Maintenance</span>
+                <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap shrink-0">
+                  {formatCurrency(viewingBilling.otherFees)}
+                </span>
+              </div>
+            )}
 
-          {/* Quick Action Buttons Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              onClick={() => setPaymentModal({ open: true, tenant: viewingTenant, property: viewingProperty })}
-              className="py-3 px-4 bg-white hover:bg-neutral-100 text-[#050505] font-black text-xs tracking-wider uppercase rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <CreditCard className="w-4 h-4" />
-              Record Payment
-            </button>
+            {viewingBilling.openingBalance > 0 && (
+              <div className="flex justify-between items-baseline gap-3 px-3 py-2.5 bg-[#101010] border border-[#262626] rounded-xl text-[13px]">
+                <span className="text-[#E4E4E7] font-medium">Opening Arrears</span>
+                <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap shrink-0">
+                  +{formatCurrency(viewingBilling.openingBalance)}
+                </span>
+              </div>
+            )}
 
-            <button
-              onClick={() => shareViaWhatsApp(viewingTenant)}
-              className="py-3 px-4 bg-[#181818] hover:bg-white/10 border border-white/10 text-white font-black text-xs tracking-wider uppercase rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <MessageCircle className="w-4 h-4 text-white" />
-              Send Bill (WhatsApp)
-            </button>
-
-            {downloadReceipt && (
-              <button
-                onClick={() => downloadReceipt(viewingTenant)}
-                disabled={processingId === viewingTenant.id}
-                className="py-3 px-4 bg-[#181818] hover:bg-white/10 border border-white/10 text-white font-black text-xs tracking-wider uppercase rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {processingId === viewingTenant.id ? (
-                  <>
-                    <Loader2 className="w-4 h-4 text-white animate-spin" />
-                    Preparing...
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4 text-[#D4D4D8]" />
-                    Download Receipt
-                  </>
-                )}
-              </button>
+            {viewingBilling.advance > 0 && (
+              <div className="flex justify-between items-baseline gap-3 px-3 py-2.5 bg-[#101010] border border-[#262626] rounded-xl text-[13px]">
+                <span className="text-[#E4E4E7] font-medium">Advance / Prepaid (Deducted)</span>
+                <span className="font-mono text-[#D4D4D8] font-semibold tabular-nums whitespace-nowrap shrink-0">
+                  -{formatCurrency(viewingBilling.advance)}
+                </span>
+              </div>
             )}
           </div>
         </div>
 
-        {/* Itemized Breakdown & Utility Analytics */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          
-          {/* Itemized Billing Breakdown */}
-          <div className="lg:col-span-7 bg-[#111111] p-6 rounded-3xl border border-white/5 space-y-4">
-            <div className="border-b border-white/10 pb-3">
-              <h3 className="text-sm font-black text-white uppercase tracking-wider">Itemized Financial Breakdown</h3>
-              <p className="text-[10px] text-[#A3A3A3] mt-0.5">Complete breakdown of charges, utilities, and previous arrears</p>
+        {/* Section 3: Compact Utility Meter Analytics Strip */}
+        <div className="bg-[#141414] border border-[#222222] rounded-2xl px-3.5 py-3 grid grid-cols-2 gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-[#A1A1AA] font-medium truncate">Electricity</span>
+              <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap">
+                {viewingBilling.elecUnits} Units
+              </span>
             </div>
-
-            <div className="space-y-3">
-              <div className="flex justify-between items-baseline gap-3 text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
-                <span className="text-[#D4D4D8] font-medium">Contract Base Rent</span>
-                <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.baseRent)}</span>
-              </div>
-
-              <div className="p-3 bg-[#181818] rounded-xl border border-white/5 space-y-1">
-                <div className="flex justify-between items-baseline gap-3 text-xs">
-                  <span className="text-[#D4D4D8] font-semibold">Electricity Charges</span>
-                  <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.electricityCharges)}</span>
-                </div>
-                <p className="text-[11px] font-mono text-[#A1A1AA] leading-relaxed break-words tabular-nums">
-                  {viewingTenant.prevElecReading > 0 && viewingTenant.currElecReading < viewingTenant.prevElecReading
-                    ? `Prev: ${viewingTenant.prevElecReading} → Curr: ${viewingTenant.prevElecReading} (${viewingBilling.elecUnits} Units @ ${formatCurrency(viewingProperty.electricRate)}/unit)`
-                    : `Prev: ${viewingTenant.prevElecReading} → Curr: ${viewingTenant.currElecReading} (${viewingBilling.elecUnits} Units @ ${formatCurrency(viewingProperty.electricRate)}/unit)`}
-                </p>
-              </div>
-
-              <div className="p-3 bg-[#181818] rounded-xl border border-white/5 space-y-1">
-                <div className="flex justify-between items-baseline gap-3 text-xs">
-                  <span className="text-[#D4D4D8] font-semibold">Water Charges</span>
-                  <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.waterCharges)}</span>
-                </div>
-                <p className="text-[11px] font-mono text-[#A1A1AA] leading-relaxed break-words tabular-nums">
-                  {viewingTenant.prevWaterReading > 0 && viewingTenant.currWaterReading < viewingTenant.prevWaterReading
-                    ? `Prev: ${viewingTenant.prevWaterReading} → Curr: ${viewingTenant.prevWaterReading} (${viewingBilling.waterUnits} Units @ ${formatCurrency(viewingProperty.waterRate)}/unit)`
-                    : `Prev: ${viewingTenant.prevWaterReading} → Curr: ${viewingTenant.currWaterReading} (${viewingBilling.waterUnits} Units @ ${formatCurrency(viewingProperty.waterRate)}/unit)`}
-                </p>
-              </div>
-
-              {viewingBilling.otherFees > 0 && (
-                <div className="flex justify-between items-baseline gap-3 text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
-                  <span className="text-[#D4D4D8] font-medium">Other Fees & Maintenance</span>
-                  <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.otherFees)}</span>
-                </div>
-              )}
-
-              {viewingBilling.openingBalance > 0 && (
-                <div className="flex justify-between items-baseline gap-3 text-xs p-3 bg-white/5 rounded-xl border border-white/15 font-semibold">
-                  <span className="text-[#E4E4E7]">Opening Arrears (Previous Dues)</span>
-                  <span className="font-mono text-white tabular-nums whitespace-nowrap shrink-0">+{formatCurrency(viewingBilling.openingBalance)}</span>
-                </div>
-              )}
-
-              {viewingBilling.advance > 0 && (
-                <div className="flex justify-between items-center text-xs p-3 bg-white/10 rounded-xl border border-white/25 font-bold">
-                  <span className="text-white">Advance / Prepaid Amount (Deducted)</span>
-                  <span className="font-mono text-white">-{formatCurrency(viewingBilling.advance)}</span>
-                </div>
-              )}
-
-              <div className="pt-3 border-t border-dashed border-white/10 space-y-2">
-                <div className="flex justify-between items-center text-xs font-black">
-                  <span className="text-white uppercase">Total Period Billing</span>
-                  <span className="font-mono text-white text-sm">{formatCurrency(viewingBilling.totalDue)}</span>
-                </div>
-                <div className="flex justify-between items-center text-xs font-black text-white">
-                  <span className="uppercase">Total Amount Paid</span>
-                  <span className="font-mono text-sm">{formatCurrency(viewingBilling.paidAmount)}</span>
-                </div>
-                <div className={cn("flex justify-between items-center text-xs font-black pt-2 border-t border-white/5", viewingBilling.outstandingBalance <= 0 ? "text-white" : "text-rose-400")}>
-                  <span className="uppercase">Remaining Outstanding Balance</span>
-                  <span className="font-mono text-base">{formatCurrency(viewingBilling.outstandingBalance)}</span>
-                </div>
-              </div>
+            <div className="w-full h-1 bg-[#262626] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-white rounded-full transition-all"
+                style={{ width: `${Math.min(100, (viewingBilling.elecUnits / 200) * 100)}%` }}
+              />
             </div>
           </div>
 
-          {/* Utility Analytics & Billing Timeline */}
-          <div className="lg:col-span-5 space-y-6">
-            
-            {/* Utility Usage Meter Analytics */}
-            <div className="bg-[#111111] p-6 rounded-3xl border border-white/5 space-y-4">
-              <div className="border-b border-white/10 pb-3">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Utility Meter Analytics</h3>
-                <p className="text-[10px] text-[#A3A3A3] mt-0.5">Usage efficiency tracking for active billing cycle</p>
-              </div>
-
-              <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-xs text-[#A3A3A3] mb-1.5 font-medium">
-                    <span>Electricity Consumption</span>
-                    <span className="font-mono text-white font-bold">{viewingBilling.elecUnits} Units</span>
-                  </div>
-                  <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
-                    <div 
-                      className="h-full bg-white rounded-full transition-all" 
-                      style={{ width: `${Math.min(100, (viewingBilling.elecUnits / 200) * 100)}%` }} 
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs text-[#A3A3A3] mb-1.5 font-medium">
-                    <span>Water Consumption Volume</span>
-                    <span className="font-mono text-white font-bold tabular-nums">{viewingBilling.waterUnits} Units</span>
-                  </div>
-                  <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
-                    <div 
-                      className="h-full bg-[#A1A1AA] rounded-full transition-all" 
-                      style={{ width: `${Math.min(100, (viewingBilling.waterUnits / 40) * 100)}%` }} 
-                    />
-                  </div>
-                </div>
-              </div>
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-[#A1A1AA] font-medium truncate">Water</span>
+              <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap">
+                {viewingBilling.waterUnits} Units
+              </span>
             </div>
-
-            {/* Billing & Payment Timeline */}
-            <div className="bg-[#111111] p-6 rounded-3xl border border-white/5 space-y-4">
-              <div className="border-b border-white/10 pb-3">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Payment & Billing Timeline</h3>
-                <p className="text-[10px] text-[#A3A3A3] mt-0.5">Recorded transaction deposits and cash receipts</p>
-              </div>
-
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {viewingTenant.payments && viewingTenant.payments.length > 0 ? (
-                  viewingTenant.payments.map((pm: PaymentRecord) => (
-                    <div key={pm.id} className="p-3 bg-[#181818] rounded-xl border border-white/5 flex justify-between items-center text-xs">
-                      <span className="flex items-center gap-1.5 text-white font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-white" /> Settled Payment
-                      </span>
-                      <span className="font-mono text-white font-bold">{formatCurrency(pm.amount)}</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="p-4 bg-[#181818] rounded-2xl text-center text-[#A3A3A3] text-xs italic">
-                    No payment deposits recorded for this cycle yet.
-                  </div>
-                )}
-              </div>
+            <div className="w-full h-1 bg-[#262626] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#A1A1AA] rounded-full transition-all"
+                style={{ width: `${Math.min(100, (viewingBilling.waterUnits / 40) * 100)}%` }}
+              />
             </div>
-
-            {/* Contract Options / Delete */}
-            <div className="bg-[#111111] p-6 rounded-3xl border border-white/5 space-y-3">
-              <button
-                onClick={() => setShowEditContractModal(true)}
-                className="w-full py-3 bg-[#181818] hover:bg-white/10 border border-white/10 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <FileText className="w-4 h-4 text-[#A1A1AA]" />
-                Edit Tenant Contract
-              </button>
-
-              <button
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete ${viewingTenant.name}'s record? This cannot be undone.`)) {
-                    deleteTenant(viewingTenant.id);
-                    updateViewingTenantId(null);
-                  }
-                }}
-                className="w-full py-3 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4 text-rose-400" />
-                Purge / Delete Tenant
-              </button>
-            </div>
-
           </div>
+        </div>
 
+        {/* Section 4: Payment & Billing Timeline */}
+        <div className="bg-[#141414] border border-[#222222] rounded-2xl px-3.5 py-3 space-y-2">
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#A1A1AA]">
+            Payment & Billing Timeline
+          </h3>
+
+          {viewingTenant.payments && viewingTenant.payments.length > 0 ? (
+            <div className="divide-y divide-[#222222] max-h-52 overflow-y-auto">
+              {viewingTenant.payments.map((pm: PaymentRecord) => (
+                <div key={pm.id} className="py-2 first:pt-1 last:pb-0.5 flex items-center justify-between gap-3 text-[12px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#D4D4D8] shrink-0" />
+                    <span className="text-[#E4E4E7] truncate">
+                      {pm.date
+                        ? new Date(pm.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                        : 'Settled Payment'}
+                    </span>
+                  </div>
+                  <span className="font-mono text-white font-semibold tabular-nums whitespace-nowrap shrink-0">
+                    {formatCurrency(pm.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[12px] text-[#71717A] py-0.5">
+              No payments recorded this cycle.
+            </p>
+          )}
+        </div>
+
+        {/* Section 5: Compact Destructive Action */}
+        <div className="pt-1">
+          <button
+            onClick={() => {
+              if (confirm(`Are you sure you want to delete ${viewingTenant.name}'s record? This cannot be undone.`)) {
+                deleteTenant(viewingTenant.id);
+                updateViewingTenantId(null);
+              }
+            }}
+            className="w-full h-10 px-4 bg-[#141414] hover:bg-[#1C1212] border border-[#3F1D1D] text-[#F87171] font-semibold text-xs uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Purge / Delete Tenant</span>
+          </button>
         </div>
 
         <EditTenantDetailsModal
@@ -769,6 +757,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
           onClose={() => setShowEditContractModal(false)}
           tenant={viewingTenant}
           property={viewingProperty}
+          activeMonth={activeMonth}
           onUpdateTenant={(tid, updates) => {
             updateTenant(tid, updates);
             if (recalculateBalances) recalculateBalances();
