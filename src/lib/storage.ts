@@ -485,17 +485,24 @@ export function useStorage() {
     };
   }, []);
 
-  // Compute stats on data changes
+  // Compute stats on data changes (debounced to avoid blocking main thread during rapid edits)
   useEffect(() => {
-    const stringified = JSON.stringify(data);
-    const stats = {
-      properties: new Blob([JSON.stringify(data.properties || [])]).size,
-      tenants: new Blob([JSON.stringify(data.tenants || [])]).size,
-      history: new Blob([JSON.stringify(data.history || [])]).size,
-    };
-    setDataStats(stats);
-    const sizeInBytes = new Blob([stringified]).size;
-    setQuotaUsage((sizeInBytes / (8 * 1024 * 1024)) * 100);
+    const timer = setTimeout(() => {
+      try {
+        const stringified = JSON.stringify(data);
+        const stats = {
+          properties: new Blob([JSON.stringify(data.properties || [])]).size,
+          tenants: new Blob([JSON.stringify(data.tenants || [])]).size,
+          history: new Blob([JSON.stringify(data.history || [])]).size,
+        };
+        setDataStats(stats);
+        const sizeInBytes = new Blob([stringified]).size;
+        setQuotaUsage((sizeInBytes / (8 * 1024 * 1024)) * 100);
+      } catch {
+        // Ignore quota calculation errors
+      }
+    }, 400);
+    return () => clearTimeout(timer);
   }, [data]);
 
   // Mutation Actions - All write immediately to permanent storage!

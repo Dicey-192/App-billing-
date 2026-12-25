@@ -172,16 +172,16 @@ const cleanModernColors = (text: string): string => {
   return temp;
 };
 
-const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
+// Reusable environment wrapper that sanitizes stylesheets & patches getComputedStyle ONCE per batch
+const withSanitizedHtml2CanvasEnv = async <T,>(fn: () => Promise<T>): Promise<T> => {
   const originalGetComputedStyle = window.getComputedStyle;
 
-  // Intercept getComputedStyle to bypass native oklch / oklab style evaluations
   window.getComputedStyle = function (elt, pseudoElt) {
     const style = originalGetComputedStyle(elt, pseudoElt);
     return new Proxy(style, {
       get(target, prop) {
         if (prop === 'getPropertyValue') {
-          return function(property: string) {
+          return function (property: string) {
             const val = target.getPropertyValue(property);
             if (typeof val === 'string' && (val.includes('oklch') || val.includes('oklab') || val.includes('lab(') || val.includes('lch('))) {
               return cleanModernColors(val);
@@ -202,7 +202,6 @@ const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
   };
 
   let combinedCss = '';
-
   const processStyleSheet = (sheet: CSSStyleSheet) => {
     try {
       const rules = sheet.cssRules || sheet.rules;
@@ -215,26 +214,22 @@ const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
           combinedCss += rule.cssText + '\n';
         }
       }
-    } catch (e) {
-      // Cross-origin rules or stylesheet loading permission exceptions: skip safely
+    } catch {
+      // Cross-origin stylesheet rules: skip safely
     }
   };
 
-  // 1. Gather all CSS rules from existing loaded stylesheet sheets
   const sheets = Array.from(document.styleSheets) as CSSStyleSheet[];
   for (const sheet of sheets) {
     processStyleSheet(sheet);
   }
 
-  // 2. Inject our temporary cleaned Stylesheet
   const sanitizedCss = cleanModernColors(combinedCss);
   const tempStyle = document.createElement('style');
   tempStyle.id = 'temp-clean-css-rules';
   tempStyle.textContent = sanitizedCss;
   document.head.appendChild(tempStyle);
 
-  // 3. Redefine document.styleSheets to ONLY contain our sanitized sheet.
-  // This avoids detaching styles and preserves programmatically added CSSOM rules (like Vite/Tailwind inserts).
   Object.defineProperty(document, 'styleSheets', {
     get() {
       return tempStyle.sheet ? [tempStyle.sheet] : [];
@@ -242,8 +237,17 @@ const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
     configurable: true
   });
 
-  // 4. Temporarily force the element to render at top-left of viewport behind everything (z-index: -9999).
-  // This solves offscreen coordinates (-left-[4000px]) that cause black or cropped images.
+  try {
+    return await fn();
+  } finally {
+    window.getComputedStyle = originalGetComputedStyle;
+    delete (document as any).styleSheets;
+    tempStyle.remove();
+  }
+};
+
+// Captures a single element while temporarily positioning it cleanly in viewport
+const captureElementWithHtml2Canvas = async (element: HTMLElement, options: any) => {
   const originalPosition = element.style.position;
   const originalLeft = element.style.left;
   const originalTop = element.style.top;
@@ -261,21 +265,17 @@ const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
   element.style.setProperty('margin', '0px', 'important');
 
   try {
-    const canvas = await html2canvas(element, {
+    return await html2canvas(element, {
       ...options,
+      useCORS: true,
+      logging: false,
+      backgroundColor: '#FFFFFF',
       scrollX: 0,
       scrollY: 0,
       windowWidth: document.documentElement.offsetWidth,
       windowHeight: document.documentElement.offsetHeight,
     });
-    return canvas;
   } finally {
-    // 5. Restore original window.getComputedStyle, document.styleSheets, and element styling
-    window.getComputedStyle = originalGetComputedStyle;
-
-    delete (document as any).styleSheets;
-    tempStyle.remove();
-
     element.style.position = originalPosition;
     element.style.left = originalLeft;
     element.style.top = originalTop;
@@ -284,6 +284,13 @@ const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
     element.style.transform = originalTransform;
     element.style.margin = originalMargin;
   }
+};
+
+const safeHtml2Canvas = async (element: HTMLElement, options: any) => {
+  if (document.fonts && document.fonts.ready) {
+    try { await document.fonts.ready; } catch {}
+  }
+  return withSanitizedHtml2CanvasEnv(() => captureElementWithHtml2Canvas(element, options));
 };
 
 // Helper to capture receipt element to canvas base64
@@ -617,14 +624,8 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (tenants && tenants.length > 0) {
-        preCacheReceipts(tenants, data.activeMonth || 'Current Cycle');
-      }
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [tenants, data.activeMonth]);
+  // Background pre-caching disabled to prevent blocking main-thread html2canvas loops
+  // after every tenant edit; receipts are rendered live on-demand using bundled ES modules.
 
   const downloadReceipt = async (tenant: any) => {
     const liveTenant = tenants.find((t: any) => t.id === tenant.id) || tenant;
@@ -821,79 +822,141 @@ export default function App() {
   }
 
   async function handleBulkDownload() {
+    if (bulkProcessing) return;
     setBulkProcessing(true);
     const activeMonth = data.activeMonth || 'Current Cycle';
-    
+
     try {
-      const targets = selectedTenantIds && selectedTenantIds.size > 0 
+      // Snapshot target tenants once upfront (zero per-receipt DB reads)
+      const targets = selectedTenantIds && selectedTenantIds.size > 0
         ? tenants.filter((t: any) => selectedTenantIds.has(t.id))
-        : tenants;
+        : [...tenants];
 
       if (targets.length === 0) {
-        showToast("No receipts found to download.");
+        showToast('No receipts found to download.');
         return;
       }
 
-      setBulkProgressMsg(`Checking ${targets.length} receipts...`);
+      setBulkProgressMsg(`Preparing ${targets.length} receipts...`);
 
-      // 1. Check which targets are already cached on server
-      let missingIds: string[] = [];
-      try {
-        const checkRes = await fetch('/api/receipts/check-cache', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tenantIds: targets.map((t: any) => t.id), month: activeMonth })
-        });
-
-        if (checkRes.ok) {
-          const checkData = await checkRes.json();
-          missingIds = checkData.missingTenantIds || [];
-        } else {
-          missingIds = targets.map((t: any) => t.id);
-        }
-      } catch {
-        missingIds = targets.map((t: any) => t.id);
+      // Wait for webfonts before rendering receipts
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch {}
       }
 
-      // 2. Generate and upload missing receipts to server cache if any
-      if (missingIds.length > 0) {
-        for (let i = 0; i < missingIds.length; i++) {
-          const mid = missingIds[i];
-          setBulkProgressMsg(`Preparing receipt ${i + 1} of ${missingIds.length}...`);
-          const b64 = await captureReceiptBase64(mid);
-          if (b64) {
-            await uploadReceiptToCache(mid, activeMonth, b64);
+      const zip = new JSZip();
+      let addedCount = 0;
+
+      // Single sanitized stylesheet environment for the entire batch (prevents O(N^2) thrashing)
+      await withSanitizedHtml2CanvasEnv(async () => {
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          setBulkProgressMsg(`Generating ${i + 1}/${targets.length}...`);
+
+          const element = document.getElementById(`receipt-${t.id}`);
+          if (!element) {
+            await new Promise(r => setTimeout(r, 15));
+            continue;
           }
+
+          let canvas: HTMLCanvasElement | null = null;
+          try {
+            canvas = await captureElementWithHtml2Canvas(element, {
+              scale: 2,
+              useCORS: true,
+              logging: false,
+              backgroundColor: '#FFFFFF'
+            });
+
+            const blob = await new Promise<Blob | null>((resolve) => {
+              try {
+                canvas!.toBlob((b) => resolve(b), 'image/png');
+              } catch {
+                resolve(null);
+              }
+            });
+
+            if (blob && blob.size > 0) {
+              const cleanName = String(t.name || 'Tenant').replace(/[^a-zA-Z0-9_-]/g, '_');
+              const cleanRoom = String(t.roomNumber || 'NA').replace(/[^a-zA-Z0-9_-]/g, '_');
+              const inv = getReceiptIdHelper(t.id, activeMonth);
+              zip.file(`receipt_${cleanName}_${cleanRoom}_${inv}.png`, blob);
+              addedCount++;
+            }
+          } catch (renderErr) {
+            console.warn(`Skipping receipt for ${t.name}:`, renderErr);
+          } finally {
+            // Free canvas GPU/RAM immediately to prevent mobile memory exhaustion
+            if (canvas) {
+              canvas.width = 0;
+              canvas.height = 0;
+              canvas = null;
+            }
+          }
+
+          // Yield control to keep the UI responsive between receipts
+          await new Promise(r => setTimeout(r, 30));
         }
-      }
-
-      setBulkProgressMsg(`Streaming ZIP package...`);
-
-      // 3. Request server to stream the ZIP file with all cached receipts
-      const zipRes = await fetch('/api/receipts/zip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          month: activeMonth,
-          targets: targets.map((t: any) => ({
-            id: t.id,
-            name: t.name,
-            roomNumber: t.roomNumber,
-            invoiceNum: getReceiptIdHelper(t.id, activeMonth)
-          }))
-        })
       });
 
-      if (!zipRes.ok) {
-        throw new Error("Failed to stream ZIP archive from server");
+      if (addedCount === 0) {
+        throw new Error('Could not render any receipt images.');
       }
 
-      const zipBlob = await zipRes.blob();
+      setBulkProgressMsg(`Packaging ZIP (${addedCount} receipts)...`);
+      const zipBlob = await zip.generateAsync({
+        type: 'blob',
+        mimeType: 'application/zip'
+      });
+
+      if (!zipBlob || zipBlob.size === 0) {
+        throw new Error('Generated ZIP archive is empty.');
+      }
+
       const dateStr = new Date().toISOString().split('T')[0];
-      saveAs(zipBlob, `Rentflo_Receipts_${dateStr}.zip`);
-    } catch (e) {
-      console.error("Bulk download failed", e);
-      showToast("Bulk download failed.");
+      const zipFilename = `Rentflo_Receipts_${dateStr}.zip`;
+      let downloaded = false;
+
+      // Single anchor download (production-safe on Vercel, desktop, iOS Safari, Android Chrome)
+      try {
+        const objectUrl = URL.createObjectURL(zipBlob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = zipFilename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+        downloaded = true;
+      } catch (anchorErr) {
+        console.warn('Anchor download failed, trying Web Share / fallback:', anchorErr);
+      }
+
+      // Mobile webview/PWA fallback using Web Share API with files
+      if (!downloaded && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          const zipFile = new File([zipBlob], zipFilename, { type: 'application/zip' });
+          if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [zipFile] })) {
+            await navigator.share({
+              files: [zipFile],
+              title: 'Rentflo Receipts Backup'
+            });
+            downloaded = true;
+          }
+        } catch (shareErr) {
+          console.warn('Web Share fallback cancelled or failed:', shareErr);
+        }
+      }
+
+      if (!downloaded) {
+        saveAs(zipBlob, zipFilename);
+      }
+
+      showToast(`Downloaded ${addedCount} receipt${addedCount === 1 ? '' : 's'} as ZIP`);
+    } catch (e: any) {
+      console.error('Bulk download failed', e);
+      showToast(e?.message ? `Backup failed: ${e.message}` : 'Bulk download failed.');
     } finally {
       setBulkProcessing(false);
       setBulkProgressMsg('');
@@ -1631,6 +1694,10 @@ export default function App() {
   };
 
   const handleBatchSave = (updates: { id: string, currElec: number, currWater: number }[]) => {
+    if (!updates || updates.length === 0) return;
+    if (updates.length > 1 && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     updateTenants(updates.map(u => ({
       id: u.id,
       updates: {
@@ -1638,7 +1705,9 @@ export default function App() {
         currWaterReading: u.currWater
       }
     })));
-    showToast('Batch readings applied!');
+    if (updates.length > 1) {
+      showToast(`Batch readings applied for ${updates.length} tenants!`);
+    }
   };
 
   const getWhatsAppMessage = (tenant: Tenant, prop: Property) => {
@@ -2524,22 +2593,22 @@ export default function App() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-6 right-6 z-[9999] bg-[#0F172A] border border-blue-500/30 text-white px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3"
+            className="fixed bottom-[88px] left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-[120] pointer-events-none bg-[#161618] border border-white/20 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 max-w-[92vw]"
           >
-            <Loader2 className="w-5 h-5 text-blue-400 animate-spin" />
-            <div>
-              <p className="text-xs font-bold text-white uppercase tracking-wider">Preparing Receipts Package</p>
-              <p className="text-[11px] text-slate-400 font-mono">{bulkProgressMsg || 'Streaming ZIP package...'}</p>
+            <Loader2 className="w-4 h-4 text-white animate-spin shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white uppercase tracking-wider whitespace-nowrap">Preparing Receipts Backup</p>
+              <p className="text-[11px] text-[#A1A1AA] font-mono truncate">{bulkProgressMsg || 'Packaging ZIP archive...'}</p>
             </div>
           </motion.div>
         )}
 
         {toast && (
           <motion.div 
-            initial={{ opacity: 0, y: 50 }}
+            initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 50 }}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 px-6 py-3 bg-white text-slate-900 rounded-2xl shadow-2xl font-bold text-xs uppercase tracking-widest z-[100]"
+            exit={{ opacity: 0, y: 24 }}
+            className="fixed bottom-[88px] left-1/2 -translate-x-1/2 px-5 py-2.5 bg-white text-[#050505] rounded-2xl shadow-2xl font-bold text-xs tracking-wide z-[110] pointer-events-none max-w-[92vw] text-center"
           >
             {toast}
           </motion.div>
@@ -3171,7 +3240,7 @@ function _DeprecatedPropertiesView({ properties, addProperty, updateProperty, de
   );
 }
 
-function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSelectedPropertyId, searchQuery, setSearchQuery, statusFilter, setStatusFilter, updateTenant, deleteTenant, setTenantModal, downloadSummaryCSV, setBatchModal, setBulkTableModal, rolloverPrompt, setRolloverPrompt, setPaymentModal, pushToUndo, selectedTenantIds, setSelectedTenantIds, shareViaWhatsApp, handleBulkWhatsApp, isBulkSending, bulkProgress, processingId, setProcessingId, onOpenProfile, recalculateBalances, activeMonth, calendarSystem }: any) {
+function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSelectedPropertyId, searchQuery, setSearchQuery, statusFilter, setStatusFilter, updateTenant, deleteTenant, setTenantModal, downloadSummaryCSV, setBatchModal, setBulkTableModal, rolloverPrompt, setRolloverPrompt, setPaymentModal, pushToUndo, selectedTenantIds, setSelectedTenantIds, shareViaWhatsApp, handleBulkWhatsApp, isBulkSending, bulkProgress, processingId, setProcessingId, onOpenProfile, recalculateBalances, activeMonth, calendarSystem, showToast }: any) {
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [focusedTenantId, setFocusedTenantId] = useState<string | null>(null);
   
@@ -3450,54 +3519,111 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
   };
 
   async function handleBulkDownload() {
+    const targets = selectedTenantIds && selectedTenantIds.size > 0 
+      ? tenants.filter((t: any) => selectedTenantIds.has(t.id))
+      : tenants;
+
+    if (targets.length === 0) {
+      showToast?.('No receipts found to download.', 'info');
+      return;
+    }
+
     setBulkProcessing(true);
     const zip = new JSZip();
-    const folder = zip.folder("receipts");
-    
-    try {
-      const targets = selectedTenantIds && selectedTenantIds.size > 0 
-        ? tenants.filter((t: any) => selectedTenantIds.has(t.id))
-        : tenants;
+    const folder = zip.folder('receipts');
+    const dateStr = new Date().toISOString().split('T')[0];
+    const zipFilename = `Rentflo_Receipts_${dateStr}.zip`;
+    let capturedCount = 0;
 
-      if (targets.length === 0) {
-        alert("No receipts found to download.");
+    try {
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch {}
+      }
+
+      await withSanitizedHtml2CanvasEnv(async () => {
+        for (let i = 0; i < targets.length; i++) {
+          const tenant = targets[i];
+          const element = document.getElementById(`receipt-${tenant.id}`);
+          if (element) {
+            let canvas: HTMLCanvasElement | null = null;
+            try {
+              canvas = await captureElementWithHtml2Canvas(element, {
+                scale: 2,
+                useCORS: true,
+                logging: false,
+                backgroundColor: '#FFFFFF'
+              });
+
+              const blob = await new Promise<Blob | null>((resolve) => canvas!.toBlob(resolve, 'image/png'));
+              if (blob && blob.size > 0) {
+                const cleanName = String(tenant.name || 'tenant').replace(/[^a-zA-Z0-9_-]+/g, '_');
+                const invoiceNum = getReceiptIdHelper(tenant.id, activeMonth || 'Current_Cycle');
+                const filename = `${cleanName}-${dateStr}-${invoiceNum}.png`;
+                folder?.file(filename, blob);
+                capturedCount++;
+              }
+            } catch (itemErr) {
+              console.error(`Failed to snapshot receipt for ${tenant.name}`, itemErr);
+            } finally {
+              if (canvas) {
+                canvas.width = 0;
+                canvas.height = 0;
+              }
+            }
+          }
+          // Yield to keep the UI responsive between receipts
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+      });
+
+      if (capturedCount === 0) {
+        showToast?.('Could not generate any receipts. Please try again.', 'error');
         return;
       }
 
-      for (const tenant of targets) {
-        const element = document.getElementById(`receipt-${tenant.id}`);
-        if (element) {
-          try {
-            // Render receipt element directly to Canvas with original style settings
-            const canvas = await safeHtml2Canvas(element, { 
-              scale: 2, 
-              useCORS: true, 
-              logging: false,
-              backgroundColor: '#FFFFFF'
-            });
-            
-            // Extract the blob of the image and append binary to ZIP file
-            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-            if (blob) {
-              const arrayBuffer = await blob.arrayBuffer();
-              const cleanName = tenant.name.replace(/\s+/g, '_');
-              const dateStr = new Date().toISOString().split('T')[0];
-              const invoiceNum = getReceiptIdHelper(tenant.id, activeMonth || 'Current_Cycle');
-              const filename = `${cleanName}-${dateStr}-${invoiceNum}.png`;
-              folder?.file(filename, arrayBuffer);
-            }
-          } catch (itemErr) {
-            console.error(`Failed to snapshot receipt for ${tenant.name}`, itemErr);
+      const zipBlob = await zip.generateAsync({
+        type: 'blob',
+        mimeType: 'application/zip'
+      });
+
+      let downloaded = false;
+      try {
+        const url = URL.createObjectURL(zipBlob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = zipFilename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => {
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+        }, 4000);
+        downloaded = true;
+      } catch (anchorErr) {
+        console.warn('Anchor ZIP download failed, trying fallbacks:', anchorErr);
+      }
+
+      if (!downloaded && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          const zipFile = new File([zipBlob], zipFilename, { type: 'application/zip' });
+          if (!navigator.canShare || navigator.canShare({ files: [zipFile] })) {
+            await navigator.share({ files: [zipFile], title: zipFilename });
+            downloaded = true;
           }
-        } else {
-          console.warn(`Receipt element not found for ${tenant.name}, skipping PNG conversion.`);
+        } catch (shareErr) {
+          console.warn('Web Share API fallback failed:', shareErr);
         }
       }
-      const blob = await zip.generateAsync({ type: "blob" });
-      saveAs(blob, `Rentflo_Receipts_${new Date().toISOString().split('T')[0]}.zip`);
+
+      if (!downloaded) {
+        saveAs(zipBlob, zipFilename);
+      }
+
+      showToast?.(`Downloaded ${capturedCount} receipt${capturedCount === 1 ? '' : 's'} as ZIP.`, 'success');
     } catch (e) {
-      console.error("Bulk download failed", e);
-      alert("Bulk download failed. Check console for details.");
+      console.error('Bulk download failed', e);
+      showToast?.('Failed to create receipts backup ZIP. Please try again.', 'error');
     } finally {
       setBulkProcessing(false);
     }

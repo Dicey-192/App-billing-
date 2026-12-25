@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { 
   Check, 
   ChevronRight, 
@@ -105,6 +105,179 @@ export function getNextNepaliMonth(currentMonthStr: string): string {
   return getCurrentNepaliMonth();
 }
 
+interface TenantMeterCardProps {
+  tenant: Tenant;
+  propertyName: string;
+  elecValue: string;
+  waterValue: string;
+  hasElec: boolean;
+  hasWater: boolean;
+  elecUnits: number;
+  elecCost: number;
+  waterUnits: number;
+  waterCost: number;
+  totalDue: number;
+  isReady: boolean;
+  isConfirmed: boolean;
+  activeMonthLabel: string;
+  onChangeReading: (tenantId: string, field: 'elec' | 'water', value: string) => void;
+  onBlurReading: () => void;
+  onOpenReview: (tenantId: string) => void;
+}
+
+const TenantMeterCard = React.memo<TenantMeterCardProps>(({
+  tenant: t,
+  propertyName,
+  elecValue,
+  waterValue,
+  hasElec,
+  hasWater,
+  elecUnits,
+  elecCost,
+  waterUnits,
+  waterCost,
+  totalDue,
+  isReady,
+  isConfirmed,
+  activeMonthLabel,
+  onChangeReading,
+  onBlurReading,
+  onOpenReview
+}) => {
+  return (
+    <div
+      className={`bg-[#18181B] border rounded-2xl p-4 shadow-lg transition-all space-y-3 min-w-0 ${
+        isConfirmed
+          ? 'border-white/30 bg-white/5'
+          : isReady
+          ? 'border-white/40 bg-white/5'
+          : 'border-white/10 hover:border-white/20'
+      }`}
+    >
+      {/* Card Header: Room + Tenant Name + Rent */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/5 pb-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-xs font-black font-mono shrink-0">
+            Rm {t.roomNumber}
+          </span>
+          <div className="min-w-0">
+            <h3 className="font-bold text-sm text-white font-sans leading-tight truncate">
+              {t.name}
+            </h3>
+            <p className="text-[11px] text-neutral-400 truncate">
+              {propertyName}
+            </p>
+          </div>
+        </div>
+
+        <div className="text-right shrink-0">
+          <span className="text-xs font-black text-white font-mono tabular-nums">
+            {formatCurrency(t.rent)}
+          </span>
+          <p className="text-[10px] text-neutral-500 font-mono">Base Rent</p>
+        </div>
+      </div>
+
+      {/* Readings Inputs Grid: Manual Typing Only! No +1/+5 buttons */}
+      <div className="grid grid-cols-2 gap-3">
+        {/* Electricity Reading */}
+        <div className="space-y-1.5 p-2.5 bg-black/30 rounded-xl border border-white/5 min-w-0">
+          <div className="space-y-0.5">
+            <span className="text-xs font-bold text-neutral-300 flex items-center gap-1 whitespace-nowrap">
+              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              Electricity
+            </span>
+            <p className="text-[10px] text-neutral-500 font-mono tabular-nums leading-tight">
+              Prev: {t.prevElecReading}
+            </p>
+          </div>
+
+          <input
+            type="text"
+            inputMode="decimal"
+            value={elecValue}
+            onChange={(e) => onChangeReading(t.id, 'elec', e.target.value)}
+            onBlur={onBlurReading}
+            placeholder={`e.g. ${t.prevElecReading + 10}`}
+            className="w-full min-w-0 px-2.5 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono tabular-nums placeholder-neutral-600 focus:outline-none focus:border-amber-400/50"
+          />
+
+          {hasElec && (
+            <p className="text-[10px] text-amber-400 font-mono tabular-nums leading-tight break-words">
+              +{elecUnits} units ({formatCurrency(elecCost)})
+            </p>
+          )}
+        </div>
+
+        {/* Water Reading */}
+        <div className="space-y-1.5 p-2.5 bg-black/30 rounded-xl border border-white/5 min-w-0">
+          <div className="space-y-0.5">
+            <span className="text-xs font-bold text-neutral-300 flex items-center gap-1 whitespace-nowrap">
+              <Droplets className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              Water
+            </span>
+            <p className="text-[10px] text-neutral-500 font-mono tabular-nums leading-tight">
+              Prev: {t.prevWaterReading}
+            </p>
+          </div>
+
+          <input
+            type="text"
+            inputMode="decimal"
+            value={waterValue}
+            onChange={(e) => onChangeReading(t.id, 'water', e.target.value)}
+            onBlur={onBlurReading}
+            placeholder={`e.g. ${t.prevWaterReading + 5}`}
+            className="w-full min-w-0 px-2.5 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono tabular-nums placeholder-neutral-600 focus:outline-none focus:border-sky-400/50"
+          />
+
+          {hasWater && (
+            <p className="text-[10px] text-sky-400 font-mono tabular-nums leading-tight break-words">
+              +{waterUnits} units ({formatCurrency(waterCost)})
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Card Status Indicator */}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        {isConfirmed ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white font-mono min-w-0 truncate">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Bill Generated for {activeMonthLabel}</span>
+          </span>
+        ) : isReady ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white font-mono tabular-nums min-w-0 truncate">
+            <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
+            <span className="truncate">Ready (Total: {formatCurrency(totalDue)})</span>
+          </span>
+        ) : (
+          <span className="text-[10px] text-neutral-500">
+            Enter both electricity & water to review
+          </span>
+        )}
+
+        {isReady && !isConfirmed && (
+          <button
+            onClick={() => onOpenReview(t.id)}
+            className="text-xs font-bold text-white hover:text-neutral-200 flex items-center gap-1 cursor-pointer transition-all shrink-0"
+          >
+            <span>Review</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
+TenantMeterCard.displayName = 'TenantMeterCard';
+
+const blurActiveInput = () => {
+  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+};
+
 export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
   tenants,
   properties,
@@ -200,50 +373,92 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
   // Rollover in progress flag
   const [isRollingOver, setIsRollingOver] = useState(false);
 
-  // Sync readingsMap when tenants prop changes
+  // Refs for debounced batched persistence & stable callbacks
+  const pendingSaveRef = useRef<Record<string, { currElec: number; currWater: number }>>({});
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tenantsRef = useRef(tenants);
+  const readingsMapRef = useRef(readingsMap);
+  const onSaveReadingsRef = useRef(onSaveReadings);
+
+  useEffect(() => { tenantsRef.current = tenants; }, [tenants]);
+  useEffect(() => { readingsMapRef.current = readingsMap; }, [readingsMap]);
+  useEffect(() => { onSaveReadingsRef.current = onSaveReadings; }, [onSaveReadings]);
+
+  const flushPendingReadings = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const entries = Object.entries(pendingSaveRef.current) as [string, { currElec: number; currWater: number }][];
+    if (entries.length === 0) return;
+    pendingSaveRef.current = {};
+    const batch = entries.map(([id, vals]) => ({
+      id,
+      currElec: vals.currElec,
+      currWater: vals.currWater
+    }));
+    onSaveReadingsRef.current(batch);
+  }, []);
+
+  // Flush any unsaved debounced readings on unmount
+  useEffect(() => {
+    return () => {
+      flushPendingReadings();
+    };
+  }, [flushPendingReadings]);
+
+  // Sync readingsMap when tenants prop changes (skip tenants with active pending edits)
   useEffect(() => {
     setReadingsMap(prev => {
+      let changed = false;
       const next = { ...prev };
       tenants.forEach(t => {
-        if (!next[t.id] || (next[t.id].elec === '' && next[t.id].water === '')) {
-          next[t.id] = {
-            elec: t.currElecReading ? String(t.currElecReading) : (next[t.id]?.elec || ''),
-            water: t.currWaterReading ? String(t.currWaterReading) : (next[t.id]?.water || '')
-          };
+        if (pendingSaveRef.current[t.id]) return;
+        const curr = next[t.id];
+        if (!curr || (curr.elec === '' && curr.water === '')) {
+          const nextElec = t.currElecReading ? String(t.currElecReading) : (curr?.elec || '');
+          const nextWater = t.currWaterReading ? String(t.currWaterReading) : (curr?.water || '');
+          if (!curr || curr.elec !== nextElec || curr.water !== nextWater) {
+            next[t.id] = { elec: nextElec, water: nextWater };
+            changed = true;
+          }
         }
       });
-      return next;
+      return changed ? next : prev;
     });
   }, [tenants]);
 
-  // Handle Reading Input Change (Manual numeric typing only!) - Saves immediately to permanent storage (Order 2)
-  const handleReadingChange = (tenantId: string, field: 'elec' | 'water', value: string) => {
-    // Only allow numbers and decimal
+  // Handle Reading Input Change (Manual numeric typing only!) - Debounced batched save (300ms) + flush on blur/submit/unmount
+  const handleReadingChange = useCallback((tenantId: string, field: 'elec' | 'water', value: string) => {
     const sanitized = value.replace(/[^0-9.]/g, '');
-    const currentR = readingsMap[tenantId] || { elec: '', water: '' };
-    const newElecStr = field === 'elec' ? sanitized : currentR.elec;
-    const newWaterStr = field === 'water' ? sanitized : currentR.water;
+    const currentR = readingsMapRef.current[tenantId] || { elec: '', water: '' };
+    const nextEntry = {
+      elec: field === 'elec' ? sanitized : currentR.elec,
+      water: field === 'water' ? sanitized : currentR.water
+    };
+
+    readingsMapRef.current = {
+      ...readingsMapRef.current,
+      [tenantId]: nextEntry
+    };
 
     setReadingsMap(prev => ({
       ...prev,
-      [tenantId]: {
-        ...prev[tenantId],
-        [field]: sanitized
-      }
+      [tenantId]: nextEntry
     }));
 
-    // Save automatically and immediately to permanent storage (Order 2)
-    const targetTenant = tenants.find(t => t.id === tenantId);
+    const targetTenant = tenantsRef.current.find(t => t.id === tenantId);
     if (targetTenant) {
-      const elecVal = newElecStr !== '' && !isNaN(Number(newElecStr)) ? Number(newElecStr) : targetTenant.currElecReading;
-      const waterVal = newWaterStr !== '' && !isNaN(Number(newWaterStr)) ? Number(newWaterStr) : targetTenant.currWaterReading;
-      onSaveReadings([{
-        id: tenantId,
-        currElec: elecVal,
-        currWater: waterVal
-      }]);
+      const elecVal = nextEntry.elec !== '' && !isNaN(Number(nextEntry.elec)) ? Number(nextEntry.elec) : targetTenant.currElecReading;
+      const waterVal = nextEntry.water !== '' && !isNaN(Number(nextEntry.water)) ? Number(nextEntry.water) : targetTenant.currWaterReading;
+      pendingSaveRef.current[tenantId] = { currElec: elecVal, currWater: waterVal };
+
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        flushPendingReadings();
+      }, 300);
     }
-  };
+  }, [flushPendingReadings]);
 
   // Calculate readiness status for all tenants
   const tenantReadinessList = useMemo(() => {
@@ -368,9 +583,26 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
       }
     }
 
+    blurActiveInput();
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const mergedUpdates = { ...pendingSaveRef.current };
+    updatesToPersist.forEach(u => {
+      mergedUpdates[u.id] = { currElec: u.currElec, currWater: u.currWater };
+    });
+    pendingSaveRef.current = {};
+
     setReadingsMap(newMap);
-    if (updatesToPersist.length > 0) {
-      onSaveReadings(updatesToPersist);
+    readingsMapRef.current = newMap;
+    const finalBatch = (Object.entries(mergedUpdates) as [string, { currElec: number; currWater: number }][]).map(([id, vals]) => ({
+      id,
+      currElec: vals.currElec,
+      currWater: vals.currWater
+    }));
+    if (finalBatch.length > 0) {
+      onSaveReadings(finalBatch);
     }
     setPasteResultMsg(`Successfully matched and saved ${matched} tenant(s) to permanent storage.`);
     if (showToast) showToast(`Parsed and saved readings for ${matched} tenant(s).`, 'success');
@@ -378,6 +610,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
   // Step 0: Perform Rollover
   const handleExecuteRollover = () => {
+    blurActiveInput();
     // Role protection
     if (currentUser && currentUser.role !== 'owner') {
       if (showToast) showToast('Access Denied: Billing Rollover requires Owner permissions.', 'error');
@@ -389,6 +622,12 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
       if (showToast) showToast('Rollover already completed for this month. You cannot roll over again.', 'error');
       return;
     }
+
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveRef.current = {};
 
     setIsRollingOver(true);
 
@@ -472,7 +711,14 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
   // Step 1: Continue to Review Queue
   const handleContinueToReview = () => {
-    // Persist draft readings to tenants state
+    blurActiveInput();
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveRef.current = {};
+
+    // Persist draft readings to tenants state in one single batched commit
     const updatesToSave: { id: string; currElec: number; currWater: number }[] = [];
     tenantReadinessList.forEach(item => {
       if (item.hasElec || item.hasWater) {
@@ -497,10 +743,17 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
   };
 
   // Step 2 -> Step 3: Open Bill Review for a specific tenant
-  const handleOpenReview = (tenantId: string) => {
+  const handleOpenReview = useCallback((tenantId: string) => {
+    blurActiveInput();
+    flushPendingReadings();
     setReviewingTenantId(tenantId);
     setCurrentStep('review');
-  };
+  }, [flushPendingReadings]);
+
+  const activeMonthLabel = useMemo(
+    () => (activeMonth ? formatMonthStr(activeMonth) : 'Current Cycle'),
+    [activeMonth]
+  );
 
   // Step 3: Confirm and Generate Bill
   const handleConfirmBill = (item: (typeof tenantReadinessList)[0]) => {
@@ -971,141 +1224,39 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             </AnimatePresence>
           </div>
 
-          {/* A. Compact Tenant Cards Grid */}
+          {/* A. Compact Tenant Cards Grid (Memoized per card so typing only re-renders the active card) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredTenantCards.map(item => {
               const t = item.tenant;
               const r = readingsMap[t.id] || { elec: '', water: '' };
 
               return (
-                <div
+                <TenantMeterCard
                   key={t.id}
-                  className={`bg-[#18181B] border rounded-2xl p-4 shadow-lg transition-all space-y-3 ${
-                    item.isConfirmed
-                      ? 'border-white/30 bg-white/5'
-                      : item.isReady
-                      ? 'border-white/40 bg-white/5'
-                      : 'border-white/10 hover:border-white/20'
-                  }`}
-                >
-                  {/* Card Header: Room + Tenant Name + Rent */}
-                  <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-xs font-black font-mono">
-                        Rm {t.roomNumber}
-                      </span>
-                      <div>
-                        <h3 className="font-bold text-sm text-white font-sans leading-tight">
-                          {t.name}
-                        </h3>
-                        <p className="text-[11px] text-neutral-400">
-                          {item.property ? item.property.name : 'Property'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-xs font-black text-white font-mono">
-                        {formatCurrency(t.rent)}
-                      </span>
-                      <p className="text-[10px] text-neutral-500 font-mono">Base Rent</p>
-                    </div>
-                  </div>
-
-                  {/* Readings Inputs Grid: Manual Typing Only! No +1/+5 buttons */}
-                  <div className="grid grid-cols-2 gap-3">
-                    {/* Electricity Reading */}
-                    <div className="space-y-1.5 p-2.5 bg-black/30 rounded-xl border border-white/5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-neutral-300 flex items-center gap-1">
-                          <Zap className="w-3.5 h-3.5 text-amber-400" />
-                          Electricity
-                        </span>
-                        <span className="text-[10px] text-neutral-500 font-mono">
-                          Prev: {t.prevElecReading}
-                        </span>
-                      </div>
-
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={r.elec}
-                        onChange={(e) => handleReadingChange(t.id, 'elec', e.target.value)}
-                        placeholder={`e.g. ${t.prevElecReading + 10}`}
-                        className="w-full px-3 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-amber-400/50"
-                      />
-
-                      {item.hasElec && (
-                        <p className="text-[10px] text-amber-400 font-mono">
-                          +{item.elecUnits} units ({formatCurrency(item.elecCost)})
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Water Reading */}
-                    <div className="space-y-1.5 p-2.5 bg-black/30 rounded-xl border border-white/5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-neutral-300 flex items-center gap-1">
-                          <Droplets className="w-3.5 h-3.5 text-sky-400" />
-                          Water
-                        </span>
-                        <span className="text-[10px] text-neutral-500 font-mono">
-                          Prev: {t.prevWaterReading}
-                        </span>
-                      </div>
-
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={r.water}
-                        onChange={(e) => handleReadingChange(t.id, 'water', e.target.value)}
-                        placeholder={`e.g. ${t.prevWaterReading + 5}`}
-                        className="w-full px-3 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-sky-400/50"
-                      />
-
-                      {item.hasWater && (
-                        <p className="text-[10px] text-sky-400 font-mono">
-                          +{item.waterUnits} units ({formatCurrency(item.waterCost)})
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Card Status Indicator */}
-                  <div className="flex items-center justify-between pt-1">
-                    {item.isConfirmed ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white font-mono">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Bill Generated for {activeMonth ? formatMonthStr(activeMonth) : 'Current Cycle'}
-                      </span>
-                    ) : item.isReady ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white font-mono">
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        Ready for Review (Total: {formatCurrency(item.totalDue)})
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-neutral-500">
-                        Enter both electricity & water to review
-                      </span>
-                    )}
-
-                    {item.isReady && !item.isConfirmed && (
-                      <button
-                        onClick={() => handleOpenReview(t.id)}
-                        className="text-xs font-bold text-white hover:text-white flex items-center gap-1 cursor-pointer transition-all"
-                      >
-                        <span>Review</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                  tenant={t}
+                  propertyName={item.property ? item.property.name : 'Property'}
+                  elecValue={r.elec}
+                  waterValue={r.water}
+                  hasElec={item.hasElec}
+                  hasWater={item.hasWater}
+                  elecUnits={item.elecUnits}
+                  elecCost={item.elecCost}
+                  waterUnits={item.waterUnits}
+                  waterCost={item.waterCost}
+                  totalDue={item.totalDue}
+                  isReady={item.isReady}
+                  isConfirmed={item.isConfirmed}
+                  activeMonthLabel={activeMonthLabel}
+                  onChangeReading={handleReadingChange}
+                  onBlurReading={flushPendingReadings}
+                  onOpenReview={handleOpenReview}
+                />
               );
             })}
           </div>
 
-          {/* Bottom Sticky Action Bar */}
-          <div className="sticky bottom-6 z-40 bg-[#18181B]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-4 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
+          {/* Bottom Sticky Action Bar (lifted above floating bottom nav) */}
+          <div className="sticky bottom-[84px] z-40 bg-[#18181B]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-4 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-center sm:text-left">
               <p className="text-xs font-bold text-white font-sans">
                 {readyCount > 0 ? (
@@ -1122,7 +1273,14 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <button
                 onClick={() => {
-                  // Save draft readings
+                  blurActiveInput();
+                  if (saveTimerRef.current) {
+                    clearTimeout(saveTimerRef.current);
+                    saveTimerRef.current = null;
+                  }
+                  pendingSaveRef.current = {};
+
+                  // Save draft readings in one batched commit
                   const updatesToSave: { id: string; currElec: number; currWater: number }[] = [];
                   tenantReadinessList.forEach(item => {
                     if (item.hasElec || item.hasWater) {

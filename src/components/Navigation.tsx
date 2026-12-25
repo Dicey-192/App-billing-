@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Users, LayoutDashboard, Settings, CreditCard, Plus, Zap, HeartHandshake } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { motion } from 'motion/react';
@@ -40,6 +40,22 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
 
   const fab = getFabConfig();
   const FabIcon = fab.icon;
+
+  // Hide floating dock while the mobile virtual keyboard is open so inputs remain unobstructed
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const baselineHeight = window.innerHeight;
+    const handleResize = () => {
+      const keyboardHeight = Math.max(window.innerHeight, baselineHeight) - vv.height;
+      setIsKeyboardOpen(keyboardHeight > 160);
+    };
+    vv.addEventListener('resize', handleResize);
+    return () => vv.removeEventListener('resize', handleResize);
+  }, []);
+
+  if (isKeyboardOpen) return null;
 
   return (
     <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md select-none">
