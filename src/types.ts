@@ -82,15 +82,51 @@ export interface BillingVerificationIssue {
 export interface HistoryTenantSnapshot extends Tenant {
 }
 
+export interface FlatHistoryRow {
+  billingCycle: string;
+  propertyId: string;
+  propertyName: string;
+  room: string;
+  tenantId: string;
+  tenantName: string;
+  phone: string;
+  baseRent: number;
+  prevElec: number;
+  currElec: number;
+  elecUnits: number;
+  elecRate: number;
+  elecCharge: number;
+  prevWater: number;
+  currWater: number;
+  waterUnits: number;
+  waterRate: number;
+  waterCharge: number;
+  openingArrears: number;
+  additionalCharges: number;
+  advancePrepaid: number;
+  totalPeriodBilling: number;
+  totalAmountPaid: number;
+  outstandingBalance: number;
+  status: 'Paid' | 'Partial' | 'Unpaid';
+  paymentDate: string;
+  receiptId: string;
+}
+
 export interface BillHistoryEntry {
   id: string;
   propertyId: string;
-  month: string; // "Month Year" e.g. "May 2026"
-  snapshot: {
+  propertyName?: string;
+  month: string; // e.g. "BS-2083-09" or "2026-11"
+  createdAt: number;
+  // Compact flat CSV tabular text (primary lightweight storage format)
+  csv?: string;
+  // Optional pre-parsed flat rows
+  rows?: FlatHistoryRow[];
+  // Legacy snapshot kept optional only for safe fallback reading of old archives
+  snapshot?: {
     property: Property;
     tenants: HistoryTenantSnapshot[];
   };
-  createdAt: number;
 }
 
 export interface SubscriptionPlan {

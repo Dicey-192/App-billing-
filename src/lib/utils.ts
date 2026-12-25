@@ -170,25 +170,56 @@ export function verifyPreviousBillingCycle(
       const propertyHistory = history.filter(
         h => h.propertyId === t.propertyId && !String(h.id || '').startsWith('bill_')
       );
-      if (propertyHistory.length > 0) {
-        const lastEntry = propertyHistory[0]; // newest finalized rollover snapshot
-        const histTenant = lastEntry.snapshot.tenants.find((ht: any) => ht.id === t.id);
-        if (histTenant && t.manualOverrides?.openingBalance === undefined) {
-          const histProp = lastEntry.snapshot.property;
-          const histBilling = getTenantBillingDetails(histTenant, histProp);
-          const expectedOpening = histBilling.outstandingBalance;
+      if (propertyHistory.length > 0 && t.manualOverrides?.openingBalance === undefined) {
+        const lastEntry = propertyHistory[0]; // newest finalized rollover record
+        let expectedOpening: number | null = null;
 
-          if (Math.abs((t.previousDues ?? 0) - expectedOpening) > 0.01) {
-            errors.push({
-              tenantId: t.id,
-              tenantName: t.name,
-              roomNumber: t.roomNumber,
-              propertyName: prop.name,
-              issue: `Historical Arrears Carry-over Corruption: Current opening arrears (${formatCurrency(t.previousDues ?? 0)}) does not match previous cycle ending balance (${formatCurrency(expectedOpening)}).`,
-              expectedArrears: expectedOpening,
-              actualArrears: t.previousDues ?? 0
-            });
+        if (lastEntry.snapshot && Array.isArray(lastEntry.snapshot.tenants)) {
+          const histTenant = lastEntry.snapshot.tenants.find((ht: any) => ht.id === t.id);
+          if (histTenant) {
+            const histBilling = getTenantBillingDetails(histTenant, lastEntry.snapshot.property);
+            expectedOpening = histBilling.outstandingBalance;
           }
+        } else if (Array.isArray(lastEntry.rows)) {
+          const flatRow = lastEntry.rows.find(r => r.tenantId === t.id);
+          if (flatRow) expectedOpening = flatRow.outstandingBalance;
+        } else if (typeof lastEntry.csv === 'string' && lastEntry.csv.length > 0) {
+          const lines = lastEntry.csv.split(/\r?\n/);
+          for (let i = 1; i < lines.length; i++) {
+            const line = lines[i];
+            if (!line || !line.endsWith(`,${t.id}`)) continue;
+            // Parse lightweight CSV line safely without circular import
+            const cells: string[] = [];
+            let cur = '';
+            let inQ = false;
+            for (let j = 0; j < line.length; j++) {
+              const ch = line[j];
+              if (inQ) {
+                if (ch === '"' && line[j + 1] === '"') { cur += '"'; j++; }
+                else if (ch === '"') inQ = false;
+                else cur += ch;
+              } else if (ch === '"') inQ = true;
+              else if (ch === ',') { cells.push(cur); cur = ''; }
+              else cur += ch;
+            }
+            cells.push(cur);
+            if (cells.length >= 27 && cells[26] === t.id) {
+              expectedOpening = Number(cells[21]) || 0;
+              break;
+            }
+          }
+        }
+
+        if (expectedOpening !== null && Math.abs((t.previousDues ?? 0) - expectedOpening) > 0.01) {
+          errors.push({
+            tenantId: t.id,
+            tenantName: t.name,
+            roomNumber: t.roomNumber,
+            propertyName: prop.name,
+            issue: `Historical Arrears Carry-over Corruption: Current opening arrears (${formatCurrency(t.previousDues ?? 0)}) does not match previous cycle ending balance (${formatCurrency(expectedOpening)}).`,
+            expectedArrears: expectedOpening,
+            actualArrears: t.previousDues ?? 0
+          });
         }
       }
     }

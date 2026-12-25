@@ -25,6 +25,7 @@ import {
 import NepaliDate from 'nepali-date-converter';
 import { Tenant, Property, BillHistoryEntry } from '../types';
 import { formatCurrency, formatMonthStr, getTenantBillingDetails, verifyPreviousBillingCycle } from '../lib/utils';
+import { createFlatHistoryEntry, getHistoryEntryRows } from '../lib/historyExport';
 import { motion, AnimatePresence } from 'motion/react';
 
 export interface GuidedBillingFlowProps {
@@ -346,9 +347,10 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
     if (Array.isArray(history)) {
       history.forEach(h => {
         if (h.month === activeMonth) {
-          if (Array.isArray(h.snapshot?.tenants)) {
-            h.snapshot.tenants.forEach(st => set.add(st.id));
-          }
+          const flatRows = getHistoryEntryRows(h, properties);
+          flatRows.forEach(r => {
+            if (r.tenantId) set.add(r.tenantId);
+          });
           tenants.forEach(t => {
             if (h.id.includes(t.id)) set.add(t.id);
           });
@@ -648,18 +650,15 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
           const propTenants = tenants.filter(t => t.propertyId === prop.id);
           if (propTenants.length === 0) continue;
 
-          // Snapshot of ending cycle
-          const snapshotEntry: BillHistoryEntry = {
-            id: `rollover_snap_${prop.id}_${activeMonth || 'PREV'}_${Date.now()}`,
-            propertyId: prop.id,
-            month: activeMonth || 'Previous Cycle',
-            snapshot: {
-              property: { ...prop },
-              tenants: propTenants.map(t => ({ ...t }))
-            },
-            createdAt: Date.now()
-          };
-          historyEntries.push(snapshotEntry);
+          // Archive ending cycle as lightweight flat CSV rows (no heavy JSON snapshot)
+          const flatEntry = createFlatHistoryEntry(
+            `rollover_${prop.id}_${activeMonth || 'PREV'}_${Date.now()}`,
+            prop,
+            propTenants,
+            activeMonth || 'Previous Cycle',
+            Date.now()
+          );
+          historyEntries.push(flatEntry);
 
           // Update each tenant for the new cycle
           for (const t of propTenants) {

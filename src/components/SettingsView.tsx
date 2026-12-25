@@ -2,12 +2,13 @@ import React, { useState, useMemo } from 'react';
 import { Property, BillHistoryEntry } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { normalizeAndValidateBackup } from '../lib/storage';
+import { groupHistoryByPropertyAndCycle, exportHistoryToExcel, PropertyHistoryGroup } from '../lib/historyExport';
 import { 
   Home, Users, ShieldAlert, Sparkles, SlidersHorizontal, AlertCircle, 
   Trash2, Edit2, Plus, Calendar, RefreshCw, KeyRound, Download, 
   Upload, CheckCircle2, ChevronRight, Info, Settings, Bell, Palette, 
   BookOpen, LogOut, Check, History, FileText, Search, Zap, Droplets,
-  Folder, Lock, ShieldCheck, HardDrive
+  Folder, Lock, ShieldCheck, HardDrive, Loader2, FileSpreadsheet
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { PropertyRatesModal, PropertyQuickViewModal } from './Modals';
@@ -105,6 +106,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [properties, propertySearch]);
 
   const [isExportingFolder, setIsExportingFolder] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+
+  const propertyHistoryGroups = useMemo(
+    () => groupHistoryByPropertyAndCycle(history, properties),
+    [history, properties]
+  );
+
+  const historySummary = useMemo(() => {
+    let cycles = 0;
+    let rows = 0;
+    for (const g of propertyHistoryGroups) {
+      cycles += g.cycles.length;
+      rows += g.totalRows;
+    }
+    return { properties: propertyHistoryGroups.length, cycles, rows };
+  }, [propertyHistoryGroups]);
+
+  const handleExportExcel = async (
+    key: string,
+    groupsToExport: PropertyHistoryGroup[],
+    filename: string
+  ) => {
+    if (exportingKey) return;
+    setExportingKey(key);
+    try {
+      const res = await exportHistoryToExcel(groupsToExport, filename);
+      showToast(
+        `Exported ${res.rows} row${res.rows === 1 ? '' : 's'} across ${res.sheets} sheet${res.sheets === 1 ? '' : 's'} (.xlsx)`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Excel export failed', 'error');
+    } finally {
+      setExportingKey(null);
+    }
+  };
 
   const handleExportLocalFolder = async () => {
     setIsExportingFolder(true);
@@ -399,42 +436,145 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Content Panel Box (8 columns) */}
         <div className="lg:col-span-8 bg-[#111111] p-5 sm:p-6 rounded-3xl border border-[#2C2C2E] space-y-6">
           
-          {/* TRANSACTION HISTORY PANEL */}
+          {/* TRANSACTION HISTORY PANEL (Compact Download-Only, Grouped by Property & Cycle) */}
           {activeSection === 'history' && (
-            <div className="space-y-6 animate-fade-in text-left">
-              <div className="border-b border-white/5 pb-3">
-                <h3 className="font-bold text-sm text-white uppercase tracking-wider">Historical Billing Cycles</h3>
-                <p className="text-[10px] text-[#A3A3A3] mt-0.5 uppercase tracking-wide">Access and view previous closed billing cycle ledger snapshots</p>
+            <div className="space-y-4 animate-fade-in text-left">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+                <div>
+                  <h3 className="font-bold text-sm text-white uppercase tracking-wider">Historical Billing Cycles</h3>
+                  <p className="text-[11px] text-[#71717A] mt-0.5 font-mono tabular-nums">
+                    {historySummary.properties === 0
+                      ? 'No closed cycles archived'
+                      : `${historySummary.properties} ${historySummary.properties === 1 ? 'Property' : 'Properties'} • ${historySummary.cycles} ${historySummary.cycles === 1 ? 'Cycle' : 'Cycles'} • ${historySummary.rows} Rows`}
+                  </p>
+                </div>
+
+                {propertyHistoryGroups.length > 0 && (
+                  <button
+                    onClick={() => handleExportExcel('all', propertyHistoryGroups, 'Rentflo_History.xlsx')}
+                    disabled={!!exportingKey}
+                    className="h-9 px-3.5 bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#0A0A0A] font-bold text-[11px] tracking-wider uppercase rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    {exportingKey === 'all' ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>Generating...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                        <span>Export All (.xlsx)</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
-              {history.length === 0 ? (
-                <div className="p-12 text-center border border-dashed border-white/5 rounded-2xl text-[#A3A3A3]">
-                  <History className="w-8 h-8 mx-auto opacity-30 mb-2" />
-                  <p className="text-xs font-bold text-white">The archive is currently empty</p>
-                  <p className="text-[10px] uppercase tracking-wider mt-1">Roll over a billing cycle to generate archive nodes here.</p>
+              {propertyHistoryGroups.length === 0 ? (
+                <div className="px-4 py-8 text-center border border-[#262626] bg-[#141414] rounded-2xl">
+                  <p className="text-xs font-semibold text-[#E4E4E7]">No archived billing cycles yet</p>
+                  <p className="text-[11px] text-[#71717A] mt-1">
+                    Roll over a billing cycle to store flat tabular history here.
+                  </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4">
-                  {history.map((h: any) => (
-                    <div key={h.id} className="p-4 bg-[#181818] border border-white/5 rounded-2xl flex items-center justify-between group hover:border-white/10 transition-all">
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-9 h-9 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center text-[#A3A3A3]">
-                          <FileText className="w-4 h-4" />
+                <div className="space-y-3">
+                  {propertyHistoryGroups.map(propGroup => {
+                    const propExportKey = `prop::${propGroup.propertyId}`;
+                    const safePropFile = propGroup.propertyName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+
+                    return (
+                      <div
+                        key={propGroup.propertyId}
+                        className="bg-[#141414] border border-[#262626] rounded-2xl overflow-hidden"
+                      >
+                        {/* Property Header Row */}
+                        <div className="px-3.5 py-2.5 bg-[#181818] border-b border-[#222222] flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <h4 className="text-[13px] font-bold text-white truncate">
+                              {propGroup.propertyName}
+                            </h4>
+                            <p className="text-[10px] font-mono text-[#A1A1AA] tabular-nums">
+                              {propGroup.cycles.length} {propGroup.cycles.length === 1 ? 'cycle' : 'cycles'} • {propGroup.totalRows} {propGroup.totalRows === 1 ? 'row' : 'rows'}
+                            </p>
+                          </div>
+
+                          <button
+                            onClick={() =>
+                              handleExportExcel(
+                                propExportKey,
+                                [propGroup],
+                                `Rentflo_${safePropFile}_History.xlsx`
+                              )
+                            }
+                            disabled={!!exportingKey}
+                            className="h-8 px-2.5 bg-[#101010] hover:bg-[#242424] border border-[#2E2E2E] text-[#E4E4E7] text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            {exportingKey === propExportKey ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                <span>Exporting...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Download className="w-3 h-3 shrink-0" />
+                                <span>Property .xlsx</span>
+                              </>
+                            )}
+                          </button>
                         </div>
-                        <div>
-                          <h4 className="font-bold text-xs text-white tracking-wide">{h.snapshot.property?.name || 'Property Portfolio'}</h4>
-                          <p className="text-[10px] text-[#A3A3A3] uppercase tracking-wider font-mono mt-0.5">{h.month}</p>
+
+                        {/* Compact Monthly Cycle Rows */}
+                        <div className="divide-y divide-[#1F1F1F]">
+                          {propGroup.cycles.map(cycle => {
+                            const cycleExportKey = `${propGroup.propertyId}::${cycle.month}`;
+                            const safeCycleFile = cycle.month.replace(/[^a-zA-Z0-9_-]+/g, '_');
+
+                            return (
+                              <div
+                                key={cycle.month}
+                                className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#1A1A1A]/60 transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-[12px] font-mono font-semibold text-white truncate">
+                                    {cycle.month}
+                                  </p>
+                                  <p className="text-[10px] font-mono text-[#71717A] tabular-nums truncate">
+                                    {cycle.rows.length} {cycle.rows.length === 1 ? 'tenant' : 'tenants'} • Billed ₹{cycle.totalBilled.toLocaleString()} • Due ₹{cycle.totalOutstanding.toLocaleString()}
+                                  </p>
+                                </div>
+
+                                <button
+                                  onClick={() =>
+                                    handleExportExcel(
+                                      cycleExportKey,
+                                      [
+                                        {
+                                          ...propGroup,
+                                          totalRows: cycle.rows.length,
+                                          cycles: [cycle]
+                                        }
+                                      ],
+                                      `Rentflo_${safePropFile}_${safeCycleFile}.xlsx`
+                                    )
+                                  }
+                                  disabled={!!exportingKey}
+                                  className="h-8 px-2.5 bg-[#101010] hover:bg-[#242424] border border-[#2A2A2A] text-white text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                                >
+                                  {exportingKey === cycleExportKey ? (
+                                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  ) : (
+                                    <Download className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span>Excel</span>
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
-                      <button 
-                        onClick={() => onShowDetail(h)}
-                        className="px-3 py-1.5 bg-[#111111] hover:bg-white/5 border border-white/10 text-white font-mono font-black text-[9px] tracking-widest uppercase rounded-lg transition-all flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        View Snapshot
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -7,6 +7,7 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { Sidebar, ViewType } from './components/Navigation';
 import { useStorage } from './lib/storage';
 import { formatCurrency, generateId, cn, getTenantBillingDetails, formatMonthStr, verifyPreviousBillingCycle } from './lib/utils';
+import { createFlatHistoryEntry, getHistoryEntryRows } from './lib/historyExport';
 import { Property, Tenant, AppData, PaymentRecord, BillingVerificationIssue } from './types';
 import { Plus, Search, Filter, Download, MoreVertical, Trash2, Edit2, AlertCircle, FileText, CheckCircle2, LayoutGrid, List, Home, History, Upload, Users, Undo2, Redo2, Database, Calendar, CreditCard, MessageCircle, Send, ArrowDownUp, Clipboard, ChevronRight, X, Check, Bell, ShieldAlert, Cloud, CloudUpload, ExternalLink, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -562,12 +563,11 @@ export default function App() {
         const propertyHistory = history.filter(
           h => h.propertyId === t.propertyId && !String(h.id || '').startsWith('bill_')
         );
-        if (propertyHistory.length > 0) {
+        if (propertyHistory.length > 0 && t.manualOverrides?.openingBalance === undefined) {
           const lastEntry = propertyHistory[0];
-          const histTenant = lastEntry.snapshot.tenants.find((ht: any) => ht.id === t.id);
-          if (histTenant && t.manualOverrides?.openingBalance === undefined) {
-            const histBilling = getTenantBillingDetails(histTenant, lastEntry.snapshot.property);
-            truePreviousDues = histBilling.outstandingBalance;
+          const flatRow = getHistoryEntryRows(lastEntry, properties).find(r => r.tenantId === t.id);
+          if (flatRow) {
+            truePreviousDues = flatRow.outstandingBalance;
           }
         }
       }
@@ -1599,34 +1599,15 @@ export default function App() {
           const propertyTenants = tenants.filter(t => t.propertyId === prop.id);
           if (propertyTenants.length === 0) continue;
 
-          // Archive ending cycle snapshot
-          const snapshotEntry = {
-            id: crypto.randomUUID(),
-            propertyId: prop.id,
-            month: endingMonth,
-            snapshot: {
-              property: { id: prop.id, name: prop.name, address: prop.address, electricRate: prop.electricRate, waterRate: prop.waterRate, defaultExpenses: prop.defaultExpenses },
-              tenants: propertyTenants.map(t => ({
-                id: t.id,
-                name: t.name,
-                roomNumber: t.roomNumber,
-                rent: t.rent,
-                previousDues: t.previousDues,
-                advancePayment: t.advancePayment || 0,
-                prevElecReading: t.prevElecReading,
-                currElecReading: t.currElecReading,
-                prevWaterReading: t.prevWaterReading,
-                currWaterReading: t.currWaterReading,
-                isPaid: t.isPaid,
-                paidAmount: t.paidAmount || 0,
-                payments: t.payments ? [...t.payments] : [],
-                expenses: t.expenses,
-                manualOverrides: t.manualOverrides ? { ...t.manualOverrides } : undefined
-              })),
-            },
-            createdAt: Date.now(),
-          };
-          historyEntries.push(snapshotEntry);
+          // Archive ending cycle as lightweight flat CSV rows (no heavy JSON snapshot)
+          const flatHistoryEntry = createFlatHistoryEntry(
+            crypto.randomUUID(),
+            prop,
+            propertyTenants,
+            endingMonth,
+            Date.now()
+          );
+          historyEntries.push(flatHistoryEntry);
 
           let tenantIdx = 0;
           let tenantIterations = 0;
@@ -4232,7 +4213,7 @@ function _DeprecatedHistoryView({ history, onShowDetail, updateHistoryTenant }: 
                      <FileText className="w-5 h-5" />
                    </div>
                    <div>
-                     <h4 className="font-bold text-white tracking-wide">{h.snapshot.property.name}</h4>
+                     <h4 className="font-bold text-white tracking-wide">{h.snapshot?.property?.name || h.propertyName || h.propertyId}</h4>
                      <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold">{h.month}</p>
                    </div>
                 </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { AppData, Property, Tenant, BillHistoryEntry, HistoryTenantSnapshot, SubscriptionPlan } from '../types';
+import { AppData, Property, Tenant, BillHistoryEntry, SubscriptionPlan } from '../types';
+import { createFlatHistoryEntry, compactHistoryEntry, getHistoryEntryRows, flatRowsToCsv } from './historyExport';
 import { db } from './db';
 import { getIdbItem, setIdbItem, saveAppDataToIndexedDB, loadAppDataFromIndexedDB, requestStoragePersistence } from './indexedDb';
 import { getTenantBillingDetails } from './utils';
@@ -196,54 +197,63 @@ export function performRecalculation(prev: AppData): AppData {
 
   const processedHistory = newHistory.map(entry => {
     const prop = next.properties.find(p => p.id === entry.propertyId);
-    if (!prop) return entry;
-
-    if (!entry.snapshot || !entry.snapshot.tenants || !Array.isArray(entry.snapshot.tenants)) {
-      return entry;
-    }
-
     const isBillPreview = String(entry.id || '').startsWith('bill_');
 
-    const updatedTenants = entry.snapshot.tenants.map((t: any) => {
-      let openingBalance = tenantBalances.get(t.id) ?? 0;
-      
-      if (t.manualOverrides?.openingBalance !== undefined) {
-        openingBalance = t.manualOverrides.openingBalance;
-      } else if (t.openingBalance !== undefined && tenantBalances.get(t.id) === undefined) {
-        openingBalance = t.openingBalance;
-      } else if (t.previousDues !== undefined && tenantBalances.get(t.id) === undefined) {
-        openingBalance = t.previousDues;
-      }
+    // Legacy snapshot: recalculate balances then compact directly into flat CSV (drops heavy JSON snapshot)
+    if (entry.snapshot && Array.isArray(entry.snapshot.tenants) && prop) {
+      const updatedTenants = entry.snapshot.tenants.map((t: any) => {
+        let openingBalance = tenantBalances.get(t.id) ?? 0;
 
-      const tenantForBilling: Tenant = {
-        ...t,
-        previousDues: openingBalance,
-        manualOverrides: t.manualOverrides
-          ? { ...t.manualOverrides, openingBalance }
-          : undefined
-      };
-      const billing = getTenantBillingDetails(tenantForBilling, prop);
+        if (t.manualOverrides?.openingBalance !== undefined) {
+          openingBalance = t.manualOverrides.openingBalance;
+        } else if (t.openingBalance !== undefined && tenantBalances.get(t.id) === undefined) {
+          openingBalance = t.openingBalance;
+        } else if (t.previousDues !== undefined && tenantBalances.get(t.id) === undefined) {
+          openingBalance = t.previousDues;
+        }
 
-      if (!isBillPreview) {
-        tenantBalances.set(t.id, billing.remaining);
-      }
+        const tenantForBilling: Tenant = {
+          ...t,
+          previousDues: openingBalance,
+          manualOverrides: t.manualOverrides
+            ? { ...t.manualOverrides, openingBalance }
+            : undefined
+        };
+        const billing = getTenantBillingDetails(tenantForBilling, prop);
 
-      return { 
-        ...t, 
-        openingBalance, 
-        previousDues: openingBalance,
-        paidAmount: billing.paidAmount,
-        isPaid: billing.isPaid
-      };
-    });
+        if (!isBillPreview) {
+          tenantBalances.set(t.id, billing.remaining);
+        }
 
-    return {
-      ...entry,
-      snapshot: {
-        ...entry.snapshot,
-        tenants: updatedTenants
-      }
-    };
+        return {
+          ...t,
+          openingBalance,
+          previousDues: openingBalance,
+          paidAmount: billing.paidAmount,
+          isPaid: billing.isPaid
+        };
+      });
+
+      return createFlatHistoryEntry(
+        entry.id,
+        entry.snapshot.property || prop,
+        updatedTenants,
+        entry.month,
+        entry.createdAt || Date.now()
+      );
+    }
+
+    // Compact flat CSV / rows entry
+    const compacted = entry.snapshot ? compactHistoryEntry(entry, next.properties) : entry;
+    if (!isBillPreview) {
+      const flatRows = getHistoryEntryRows(compacted, next.properties);
+      flatRows.forEach(r => {
+        if (r.tenantId) {
+          tenantBalances.set(r.tenantId, r.outstandingBalance);
+        }
+      });
+    }
+    return compacted;
   });
 
   const finalTenants = newTenants.map(t => {
@@ -613,16 +623,31 @@ export function useStorage() {
       ...latestDataRef.current,
       history: latestDataRef.current.history.map(h => {
         if (h.id !== entryId) return h;
-        return {
-          ...h,
-          snapshot: {
-            ...h.snapshot,
-            tenants: h.snapshot.tenants.map(t => {
-              if (t.id !== tenantId) return t;
-              return { ...t, ...updates };
-            })
-          }
-        };
+        const rows = getHistoryEntryRows(h, latestDataRef.current.properties);
+        if (rows.length > 0) {
+          const updatedRows = rows.map(r => {
+            if (r.tenantId !== tenantId) return r;
+            const totalBilled = updates.totalDue ?? updates.totalPeriodBilling ?? r.totalPeriodBilling;
+            const totalPaid = updates.paidAmount ?? updates.totalAmountPaid ?? r.totalAmountPaid;
+            const outstanding = Math.max(0, totalBilled - totalPaid);
+            return {
+              ...r,
+              totalPeriodBilling: Number(totalBilled),
+              totalAmountPaid: Number(totalPaid),
+              outstandingBalance: Number(outstanding),
+              status: (outstanding <= 0 ? 'Paid' : totalPaid > 0 ? 'Partial' : 'Unpaid') as 'Paid' | 'Partial' | 'Unpaid'
+            };
+          });
+          return {
+            id: h.id,
+            propertyId: h.propertyId,
+            propertyName: h.propertyName,
+            month: h.month,
+            createdAt: h.createdAt,
+            csv: flatRowsToCsv(updatedRows)
+          };
+        }
+        return h;
       })
     });
   }, [commitData]);
@@ -719,42 +744,40 @@ export function useStorage() {
       updatedAt: Date.now()
     };
 
-    const snapshotTenant: HistoryTenantSnapshot = {
-      ...updatedTenant
+    const safeProp: Property = prop || {
+      id: updatedTenant.propertyId,
+      name: updatedTenant.propertyId,
+      address: '',
+      electricRate: 0,
+      waterRate: 0,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      defaultExpenses: []
     };
 
-    const historyEntry: BillHistoryEntry = {
-      id: `bill_${tenantId}_${period}_${Date.now()}`,
-      propertyId: updatedTenant.propertyId,
-      month: period,
-      snapshot: {
-        property: prop || {
-          id: updatedTenant.propertyId,
-          name: 'Property',
-          address: '',
-          electricRate: 0,
-          waterRate: 0,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          defaultExpenses: []
-        },
-        tenants: [snapshotTenant]
-      },
-      createdAt: Date.now()
-    };
+    const historyEntry: BillHistoryEntry = createFlatHistoryEntry(
+      `bill_${tenantId}_${period}_${Date.now()}`,
+      safeProp,
+      [updatedTenant],
+      period,
+      Date.now()
+    );
 
     const filteredHistory = current.history
       .map(h => {
         if (h.month !== period) return h;
         if (String(h.id || '').startsWith(`bill_${tenantId}_`)) return null;
-        if (Array.isArray(h.snapshot?.tenants) && h.snapshot.tenants.some(st => st.id === tenantId)) {
-          if (h.snapshot.tenants.length <= 1) return null;
+        const rows = getHistoryEntryRows(h, current.properties);
+        if (rows.some(r => r.tenantId === tenantId)) {
+          const remaining = rows.filter(r => r.tenantId !== tenantId);
+          if (remaining.length === 0) return null;
           return {
-            ...h,
-            snapshot: {
-              ...h.snapshot,
-              tenants: h.snapshot.tenants.filter(st => st.id !== tenantId)
-            }
+            id: h.id,
+            propertyId: h.propertyId,
+            propertyName: h.propertyName || rows[0]?.propertyName,
+            month: h.month,
+            createdAt: h.createdAt,
+            csv: flatRowsToCsv(remaining)
           };
         }
         return h;

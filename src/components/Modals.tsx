@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Property, Tenant, ExpenseItem, PaymentRecord, HistoryTenantSnapshot, ManualOverrides, BillingVerificationIssue } from '../types';
 import { generateId, cn, formatCurrency, getTenantBillingDetails, formatMonthStr } from '../lib/utils';
+import { getHistoryEntryRows } from '../lib/historyExport';
 import { X, Plus, Trash2, Home, Users, Zap, Droplets, CreditCard, Upload, Download, Calendar, Clipboard, ArrowDownUp, Check, AlertTriangle, LayoutList, History as HistoryIcon, IndianRupee, CheckCircle2, Edit2, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -1339,10 +1340,12 @@ export const HistoryDetailModal: React.FC<{
   const [overridePaidAmount, setOverridePaidAmount] = useState<number>(0);
   const [overrideIsPaid, setOverrideIsPaid] = useState<boolean>(false);
 
-  const selectedTenant = entry ? entry.snapshot.tenants.find((t: any) => t.id === selectedTenantId) : null;
+  const selectedTenant = entry && entry.snapshot?.tenants
+    ? entry.snapshot.tenants.find((t: any) => t.id === selectedTenantId)
+    : null;
 
   useEffect(() => {
-    if (selectedTenant && entry) {
+    if (selectedTenant && entry?.snapshot?.property) {
       const p = entry.snapshot.property;
       const b = getTenantBillingDetails(selectedTenant, p);
       setOverrideOpening(b.openingBalance);
@@ -1355,7 +1358,7 @@ export const HistoryDetailModal: React.FC<{
   if (!entry) return null;
 
   const handleAddPayment = () => {
-    if (!selectedTenantId || paymentAmount <= 0) return;
+    if (!selectedTenantId || paymentAmount <= 0 || !entry.snapshot?.tenants) return;
     
     const tenant = entry.snapshot.tenants.find((t: any) => t.id === selectedTenantId);
     if (!tenant) return;
@@ -1401,7 +1404,7 @@ export const HistoryDetailModal: React.FC<{
               <HistoryIcon className="w-8 h-8" />
            </div>
            <div className="flex-1">
-              <h4 className="text-2xl font-bold text-white tracking-tight">{entry.snapshot.property.name}</h4>
+              <h4 className="text-2xl font-bold text-white tracking-tight">{entry.snapshot?.property?.name || entry.propertyName || entry.propertyId}</h4>
               <p className="text-sm text-slate-400 font-mono flex items-center gap-2">
                 <Calendar className="w-3.5 h-3.5" />
                 Finalized on {new Date(entry.createdAt).toLocaleDateString()}
@@ -1410,7 +1413,7 @@ export const HistoryDetailModal: React.FC<{
         </div>
 
         <div className="grid grid-cols-1 gap-3">
-          {entry.snapshot.tenants.map((t: any) => {
+          {(entry.snapshot?.tenants || []).map((t: any) => {
             const p = entry.snapshot.property;
             const b = getTenantBillingDetails(t, p);
             const opening = b.openingBalance;
@@ -1728,10 +1731,11 @@ export const TenantProfileModal: React.FC<{
   const liveTotalDue = Math.max(0, baseRent + elecCharges + waterCharges + otherFees + openingBalance - billing.advance);
   const liveOutstanding = Math.max(0, liveTotalDue - billing.paidAmount);
 
-  // Filter history entries that contain records for this tenant
-  const tenantHistory = history.filter((h: any) => 
-    h.snapshot.tenants.some((t: any) => t.id === tenant.id)
-  );
+  // Filter history entries that contain records for this tenant (supports flat CSV & legacy snapshots)
+  const tenantHistory = history.filter((h: any) => {
+    const rows = getHistoryEntryRows(h, property ? [property] : undefined);
+    return rows.some(r => r.tenantId === tenant.id);
+  });
 
   const handleSave = () => {
     onSaveBillEdit(tenant.id, {
@@ -1909,32 +1913,29 @@ export const TenantProfileModal: React.FC<{
 
     if (tenantHistory && tenantHistory.length > 0) {
       tenantHistory.forEach((h: any) => {
-        const hTenant = h.snapshot.tenants.find((t: any) => t.id === tenant.id);
-        if (!hTenant) return;
-        const hProp = h.snapshot.property || property;
-        const hBilling = getTenantBillingDetails(hTenant, hProp);
-        const periodLabel = h.month || h.snapshot.month || (h.date ? new Date(h.date).toLocaleDateString() : "Historical");
-        const statusStr = hBilling.outstandingBalance <= 0 ? "Paid" : hBilling.paidAmount > 0 ? "Partial" : "Unpaid";
+        const flatRow = getHistoryEntryRows(h, property ? [property] : undefined).find(r => r.tenantId === tenant.id);
+        if (!flatRow) return;
+        const periodLabel = flatRow.billingCycle || h.month || 'Historical';
 
         lines.push([
           escapeCSV(periodLabel),
-          escapeCSV(hProp.name),
-          escapeCSV(hBilling.baseRent),
-          escapeCSV(hTenant.prevElecReading),
-          escapeCSV(hTenant.currElecReading),
-          escapeCSV(hBilling.elecUnits),
-          escapeCSV(hBilling.electricityCharges),
-          escapeCSV(hTenant.prevWaterReading),
-          escapeCSV(hTenant.currWaterReading),
-          escapeCSV(hBilling.waterUnits),
-          escapeCSV(hBilling.waterCharges),
-          escapeCSV(hBilling.otherFees),
-          escapeCSV(hBilling.openingBalance),
-          escapeCSV(hBilling.totalDue),
-          escapeCSV(hBilling.paidAmount),
-          escapeCSV(hBilling.outstandingBalance),
-          escapeCSV(statusStr)
-        ].join(","));
+          escapeCSV(flatRow.propertyName || property.name),
+          escapeCSV(flatRow.baseRent),
+          escapeCSV(flatRow.prevElec),
+          escapeCSV(flatRow.currElec),
+          escapeCSV(flatRow.elecUnits),
+          escapeCSV(flatRow.elecCharge),
+          escapeCSV(flatRow.prevWater),
+          escapeCSV(flatRow.currWater),
+          escapeCSV(flatRow.waterUnits),
+          escapeCSV(flatRow.waterCharge),
+          escapeCSV(flatRow.additionalCharges),
+          escapeCSV(flatRow.openingArrears),
+          escapeCSV(flatRow.totalPeriodBilling),
+          escapeCSV(flatRow.totalAmountPaid),
+          escapeCSV(flatRow.outstandingBalance),
+          escapeCSV(flatRow.status)
+        ].join(','));
       });
     } else {
       lines.push(escapeCSV("No historical billing entries recorded yet."));
@@ -2205,28 +2206,22 @@ export const TenantProfileModal: React.FC<{
           {tenantHistory.length > 0 ? (
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1 custom-scrollbar">
               {tenantHistory.map((h: any) => {
-                const histTenant = h.snapshot.tenants.find((t: any) => t.id === tenant.id);
-                const histProp = h.snapshot.property;
-                
-                // Historical calculated billing details
-                const detail = getTenantBillingDetails(histTenant, histProp);
+                const flatRow = getHistoryEntryRows(h, property ? [property] : undefined).find(r => r.tenantId === tenant.id);
+                if (!flatRow) return null;
 
                 return (
-                  <div key={h.id} className="p-4 bg-slate-900/50 hover:bg-slate-900/80 rounded-2xl border border-white/5 transition-all flex items-center justify-between gap-4">
+                  <div key={h.id} className="p-3 bg-[#121212] rounded-xl border border-[#262626] flex items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-white">{h.month}</span>
-                        <span className={cn(
-                          "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border",
-                          histTenant.isPaid ? "bg-white/10 text-white border-white/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                        )}>
-                          {histTenant.isPaid ? 'Paid' : 'Due'}
+                        <span className="font-bold text-sm text-white">{flatRow.billingCycle || h.month}</span>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider border bg-[#1F1F1F] text-[#E4E4E7] border-[#333333]">
+                          {flatRow.status}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono">
-                        Charges: <span className="text-slate-300 font-bold">₹{detail.totalDue.toLocaleString()}</span> &bull; 
-                        Paid: <span className="text-white font-bold">₹{detail.paidAmount.toLocaleString()}</span> &bull;
-                        Outstanding: <span className="text-rose-400 font-bold">₹{detail.outstandingBalance.toLocaleString()}</span>
+                      <div className="text-[11px] text-[#A1A1AA] font-mono tabular-nums">
+                        Billed: <span className="text-white font-semibold">₹{flatRow.totalPeriodBilling.toLocaleString()}</span> &bull; 
+                        Paid: <span className="text-white font-semibold">₹{flatRow.totalAmountPaid.toLocaleString()}</span> &bull; 
+                        Due: <span className="text-white font-semibold">₹{flatRow.outstandingBalance.toLocaleString()}</span>
                       </div>
                     </div>
                     
