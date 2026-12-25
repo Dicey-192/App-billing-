@@ -16,6 +16,18 @@ export function formatCurrency(amount: number) {
   }).format(safe);
 }
 
+// Formats large summary KPI figures cleanly without trailing ".00" so full values fit without ellipsis
+export function formatCompactSummaryCurrency(amount: number) {
+  const safe = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
+  const hasCents = Math.abs(safe) < 1000 && Math.abs(safe % 1) > 0.001;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  }).format(hasCents ? safe : Math.round(safe));
+}
+
 export function formatDate(date: string | Date) {
   return new Intl.DateTimeFormat('en-IN', {
     day: '2-digit',

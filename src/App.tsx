@@ -2076,7 +2076,7 @@ export default function App() {
 
       <Sidebar currentView={currentView} setView={setView} onFabClick={handleFabClick} hasOverdueAlert={smartAlerts.some(a => a.type === 'warning')} />
       
-      <main className="flex-1 flex flex-col p-4 md:p-6 pb-28 md:pb-28 max-w-6xl mx-auto w-full z-10">
+      <main className="flex-1 flex flex-col p-4 md:p-6 pb-[calc(108px+env(safe-area-inset-bottom,0px))] md:pb-28 max-w-6xl mx-auto w-full z-10">
         {/* Unified Application Bar */}
         <header className="h-14 w-full flex items-center justify-between px-1 mb-4 border-b border-[#2C2C2E] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -2084,7 +2084,9 @@ export default function App() {
               {currentView === 'dashboard'
                 ? 'Rentflo'
                 : currentView === 'tenants'
-                  ? 'Tenants Ledger'
+                  ? (viewingTenantId
+                      ? (data.tenants.find(t => t.id === viewingTenantId)?.name || 'Tenant Details')
+                      : 'Tenants Ledger')
                   : currentView === 'bulk-readings'
                     ? 'Bulk Readings & Billing'
                     : currentView === 'payments'

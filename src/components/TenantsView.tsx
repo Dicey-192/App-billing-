@@ -450,65 +450,65 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
-        className="space-y-6 text-left max-w-6xl mx-auto pb-20"
+        className="space-y-6 text-left max-w-6xl mx-auto pb-12"
       >
         {/* Top Navigation Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#111111] p-5 rounded-3xl border border-white/10 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#111111] px-4 py-3.5 rounded-2xl border border-white/10">
           <button
             onClick={() => onBack ? onBack() : updateViewingTenantId(null)}
-            className="px-4 py-2.5 bg-[#181818] hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer w-fit"
+            className="px-3.5 py-2 bg-[#181818] hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer w-fit"
           >
-            <ArrowLeft className="w-4 h-4 text-amber-400" />
+            <ArrowLeft className="w-3.5 h-3.5 text-white" />
             Back to Tenants
           </button>
 
           <div className="flex items-center gap-3">
-            <span className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest hidden sm:inline">
-              Tenant Profile & Dossier
+            <span className="text-[11px] font-mono uppercase text-[#A1A1AA] tracking-wider hidden sm:inline">
+              Tenant Details
             </span>
             <button
               onClick={() => setShowEditDetailsModal(true)}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-blue-600/20"
+              className="px-3.5 py-2 bg-[#181818] hover:bg-white/10 border border-white/20 text-white rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <Edit2 className="w-4 h-4" />
-              Edit Tenant Details
+              <Edit2 className="w-3.5 h-3.5" />
+              Edit Details
             </button>
           </div>
         </div>
 
         {/* Tenant Profile Hero Card */}
-        <div className="bg-[#111111] p-6 sm:p-8 rounded-3xl border border-white/10 space-y-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600/20 to-purple-600/20 border border-white/10 text-white font-black text-xl uppercase flex items-center justify-center shrink-0 shadow-inner">
+        <div className="bg-[#111111] p-5 sm:p-7 rounded-2xl border border-white/10 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 text-white font-bold text-lg uppercase flex items-center justify-center shrink-0">
                 {viewingTenant.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase()}
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-2xl font-black text-white tracking-tight">{viewingTenant.name}</h2>
-                  <span className="px-3 py-1 bg-white/5 border border-white/10 rounded-xl text-xs font-mono font-bold text-slate-300">
+                  <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight break-words">{viewingTenant.name}</h2>
+                  <span className="px-2.5 py-0.5 bg-white/5 border border-white/10 rounded-lg text-xs font-mono font-semibold text-[#D4D4D8] whitespace-nowrap">
                     RM {viewingTenant.roomNumber}
                   </span>
                 </div>
-                <p className="text-xs text-[#A3A3A3] font-medium mt-1">
-                  Property: <span className="text-white font-bold">{viewingProperty.name}</span>
+                <p className="text-xs text-[#A1A1AA] font-medium mt-1">
+                  Property: <span className="text-white font-semibold">{viewingProperty.name}</span>
                 </p>
                 {(viewingTenant.whatsappNumber || (viewingTenant as any).phone) && (
-                  <p className="text-xs text-blue-400 font-mono font-bold mt-1">
+                  <p className="text-xs text-[#D4D4D8] font-mono font-medium mt-0.5">
                     Phone / WhatsApp: {viewingTenant.whatsappNumber || (viewingTenant as any).phone}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-col items-start md:items-end justify-center">
-              <span className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest mb-1">Payment Status</span>
+            <div className="flex flex-col items-start md:items-end justify-center shrink-0">
+              <span className="text-[10px] font-mono uppercase text-[#A1A1AA] tracking-widest mb-1">Payment Status</span>
               <span className={cn(
-                "px-4 py-1.5 rounded-2xl text-xs font-black uppercase tracking-widest border",
+                "px-3.5 py-1 rounded-xl text-xs font-bold uppercase tracking-wider border",
                 viewingBilling.outstandingBalance <= 0
-                  ? "bg-white/15 border-white/30 text-white"
+                  ? "bg-white/12 border-white/25 text-white"
                   : viewingBilling.paidAmount > 0
-                  ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
+                  ? "bg-white/8 border-white/15 text-[#E4E4E7]"
                   : "bg-rose-500/10 border-rose-500/20 text-rose-400"
               )}>
                 {viewingBilling.outstandingBalance <= 0 ? 'Fully Settled' : viewingBilling.paidAmount > 0 ? 'Partial Payment' : 'Unpaid / Arrears'}
@@ -569,12 +569,12 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               >
                 {processingId === viewingTenant.id ? (
                   <>
-                    <Loader2 className="w-4 h-4 text-blue-400 animate-spin" />
+                    <Loader2 className="w-4 h-4 text-white animate-spin" />
                     Preparing...
                   </>
                 ) : (
                   <>
-                    <Download className="w-4 h-4 text-blue-400" />
+                    <Download className="w-4 h-4 text-[#D4D4D8]" />
                     Download Receipt
                   </>
                 )}
@@ -594,42 +594,46 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
             </div>
 
             <div className="space-y-3">
-              <div className="flex justify-between items-center text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
-                <span className="text-[#A3A3A3]">Contract Base Rent</span>
-                <span className="font-mono text-white font-bold">{formatCurrency(viewingBilling.baseRent)}</span>
+              <div className="flex justify-between items-baseline gap-3 text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
+                <span className="text-[#D4D4D8] font-medium">Contract Base Rent</span>
+                <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.baseRent)}</span>
               </div>
 
-              <div className="flex justify-between items-center text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
-                <div>
-                  <span className="text-[#A3A3A3] block font-bold">Electricity Charges</span>
-                  <span className="text-[10px] font-mono text-slate-500">
-                    Readings: {viewingTenant.prevElecReading} → {viewingTenant.currElecReading} ({viewingBilling.elecUnits} Units @ {formatCurrency(viewingProperty.electricRate)}/U)
-                  </span>
+              <div className="p-3 bg-[#181818] rounded-xl border border-white/5 space-y-1">
+                <div className="flex justify-between items-baseline gap-3 text-xs">
+                  <span className="text-[#D4D4D8] font-semibold">Electricity Charges</span>
+                  <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.electricityCharges)}</span>
                 </div>
-                <span className="font-mono text-white font-bold">{formatCurrency(viewingBilling.electricityCharges)}</span>
+                <p className="text-[11px] font-mono text-[#A1A1AA] leading-relaxed break-words tabular-nums">
+                  {viewingTenant.prevElecReading > 0 && viewingTenant.currElecReading < viewingTenant.prevElecReading
+                    ? `Prev: ${viewingTenant.prevElecReading} → Curr: ${viewingTenant.prevElecReading} (${viewingBilling.elecUnits} Units @ ${formatCurrency(viewingProperty.electricRate)}/unit)`
+                    : `Prev: ${viewingTenant.prevElecReading} → Curr: ${viewingTenant.currElecReading} (${viewingBilling.elecUnits} Units @ ${formatCurrency(viewingProperty.electricRate)}/unit)`}
+                </p>
               </div>
 
-              <div className="flex justify-between items-center text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
-                <div>
-                  <span className="text-[#A3A3A3] block font-bold">Water Charges</span>
-                  <span className="text-[10px] font-mono text-slate-500">
-                    Readings: {viewingTenant.prevWaterReading} → {viewingTenant.currWaterReading} ({viewingBilling.waterUnits} Units @ {formatCurrency(viewingProperty.waterRate)}/U)
-                  </span>
+              <div className="p-3 bg-[#181818] rounded-xl border border-white/5 space-y-1">
+                <div className="flex justify-between items-baseline gap-3 text-xs">
+                  <span className="text-[#D4D4D8] font-semibold">Water Charges</span>
+                  <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.waterCharges)}</span>
                 </div>
-                <span className="font-mono text-white font-bold">{formatCurrency(viewingBilling.waterCharges)}</span>
+                <p className="text-[11px] font-mono text-[#A1A1AA] leading-relaxed break-words tabular-nums">
+                  {viewingTenant.prevWaterReading > 0 && viewingTenant.currWaterReading < viewingTenant.prevWaterReading
+                    ? `Prev: ${viewingTenant.prevWaterReading} → Curr: ${viewingTenant.prevWaterReading} (${viewingBilling.waterUnits} Units @ ${formatCurrency(viewingProperty.waterRate)}/unit)`
+                    : `Prev: ${viewingTenant.prevWaterReading} → Curr: ${viewingTenant.currWaterReading} (${viewingBilling.waterUnits} Units @ ${formatCurrency(viewingProperty.waterRate)}/unit)`}
+                </p>
               </div>
 
               {viewingBilling.otherFees > 0 && (
-                <div className="flex justify-between items-center text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
-                  <span className="text-[#A3A3A3]">Other Fees & Maintenance</span>
-                  <span className="font-mono text-white font-bold">{formatCurrency(viewingBilling.otherFees)}</span>
+                <div className="flex justify-between items-baseline gap-3 text-xs p-3 bg-[#181818] rounded-xl border border-white/5">
+                  <span className="text-[#D4D4D8] font-medium">Other Fees & Maintenance</span>
+                  <span className="font-mono text-white font-bold tabular-nums whitespace-nowrap shrink-0">{formatCurrency(viewingBilling.otherFees)}</span>
                 </div>
               )}
 
               {viewingBilling.openingBalance > 0 && (
-                <div className="flex justify-between items-center text-xs p-3 bg-amber-500/10 rounded-xl border border-amber-500/20 font-bold">
-                  <span className="text-amber-400">Opening Arrears (Previous Dues)</span>
-                  <span className="font-mono text-amber-400">+{formatCurrency(viewingBilling.openingBalance)}</span>
+                <div className="flex justify-between items-baseline gap-3 text-xs p-3 bg-white/5 rounded-xl border border-white/15 font-semibold">
+                  <span className="text-[#E4E4E7]">Opening Arrears (Previous Dues)</span>
+                  <span className="font-mono text-white tabular-nums whitespace-nowrap shrink-0">+{formatCurrency(viewingBilling.openingBalance)}</span>
                 </div>
               )}
 
@@ -675,7 +679,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                   </div>
                   <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
                     <div 
-                      className="h-full bg-purple-500 rounded-full transition-all" 
+                      className="h-full bg-white rounded-full transition-all" 
                       style={{ width: `${Math.min(100, (viewingBilling.elecUnits / 200) * 100)}%` }} 
                     />
                   </div>
@@ -684,11 +688,11 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                 <div>
                   <div className="flex justify-between text-xs text-[#A3A3A3] mb-1.5 font-medium">
                     <span>Water Consumption Volume</span>
-                    <span className="font-mono text-white font-bold">{viewingBilling.waterUnits} Units</span>
+                    <span className="font-mono text-white font-bold tabular-nums">{viewingBilling.waterUnits} Units</span>
                   </div>
                   <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
                     <div 
-                      className="h-full bg-blue-500 rounded-full transition-all" 
+                      className="h-full bg-[#A1A1AA] rounded-full transition-all" 
                       style={{ width: `${Math.min(100, (viewingBilling.waterUnits / 40) * 100)}%` }} 
                     />
                   </div>
@@ -727,7 +731,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                 onClick={() => setShowEditContractModal(true)}
                 className="w-full py-3 bg-[#181818] hover:bg-white/10 border border-white/10 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <FileText className="w-4 h-4 text-amber-400" />
+                <FileText className="w-4 h-4 text-[#A1A1AA]" />
                 Edit Tenant Contract
               </button>
 
@@ -821,7 +825,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               setBulkTableModal({ open: true });
             }
           }}
-          className="h-10 w-10 bg-[#161618] hover:bg-white/10 border border-[#2C2C2E] text-amber-400 hover:text-amber-300 rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          className="h-10 w-10 bg-[#161618] hover:bg-white/10 border border-[#2C2C2E] text-[#A1A1AA] hover:text-white rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
           title="Roll Over Billing Month"
           aria-label="Roll Over Billing Month"
         >
@@ -931,7 +935,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
             {handleBulkDownload && (
               <button
                 onClick={handleBulkDownload}
-                className="h-8 px-2.5 bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 rounded-lg text-xs font-medium text-blue-300 flex items-center gap-1.5 cursor-pointer"
+                className="h-8 px-2.5 bg-white/10 hover:bg-white/15 border border-white/20 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3 h-3" />
                 <span>PNG Receipts</span>
@@ -992,7 +996,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                   key={t.id}
                   onClick={() => updateViewingTenantId(t.id)}
                   className={cn(
-                    "px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer hover:bg-white/[0.03]",
+                    "px-3.5 py-3 flex items-start sm:items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer hover:bg-white/[0.03]",
                     isSelected && "bg-white/[0.05]"
                   )}
                 >
@@ -1000,7 +1004,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                   <button
                     type="button"
                     onClick={(e) => toggleSelection(t.id, e)}
-                    className="p-1 -m-1 shrink-0 cursor-pointer"
+                    className="p-1 -m-1 mt-2 sm:mt-0 shrink-0 cursor-pointer"
                     aria-label={`Select ${t.name}`}
                   >
                     <div className={cn(
@@ -1011,119 +1015,121 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                     </div>
                   </button>
 
-                  {/* Compact Initials Avatar */}
-                  <div className="w-9 h-9 rounded-full bg-white/8 text-white font-semibold text-xs uppercase flex items-center justify-center shrink-0">
+                  {/* Compact Initials Avatar (36px) */}
+                  <div className="w-9 h-9 rounded-full bg-white/10 text-white font-semibold text-xs uppercase flex items-center justify-center shrink-0">
                     {initials}
                   </div>
 
-                  {/* Name + Room/Ref + Subtle Status Indicator */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={cn(
-                          "w-1.5 h-1.5 rounded-full shrink-0",
+                  {/* Two-row compact layout on mobile so tenant name is NEVER crushed to one letter */}
+                  <div className="min-w-0 flex-1 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    {/* Name + Room/Ref + Status */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={cn(
+                            "w-1.5 h-1.5 rounded-full shrink-0",
+                            isPaid
+                              ? "bg-white"
+                              : isPartial
+                                ? "bg-[#A1A1AA]"
+                                : "bg-rose-500"
+                          )}
+                          aria-hidden="true"
+                        />
+                        <h4 className="font-semibold text-[14px] text-white leading-snug break-words">
+                          {t.name}
+                        </h4>
+                      </div>
+                      <p className="text-xs text-[#A1A1AA] leading-snug mt-0.5 break-words">
+                        Room {t.roomNumber}
+                        {refLabel ? ` • ${refLabel}` : ''}
+                        {' • '}
+                        <span className={cn(
                           isPaid
-                            ? "bg-white"
+                            ? "text-white font-medium"
                             : isPartial
-                              ? "bg-amber-400"
-                              : "bg-rose-500"
-                        )}
-                        aria-hidden="true"
-                      />
-                      <h4 className="font-semibold text-sm text-white truncate">
-                        {t.name}
-                      </h4>
-                    </div>
-                    <p className="text-xs text-[#A1A1AA] truncate mt-0.5">
-                      Rm {t.roomNumber}
-                      {refLabel ? ` · ${refLabel}` : ''}
-                      {' · '}
-                      <span className={cn(
-                        isPaid
-                          ? "text-white"
-                          : isHighArrears
-                            ? "text-rose-400"
-                            : isPartial
-                              ? "text-amber-400"
+                              ? "text-[#D4D4D8]"
                               : "text-rose-400"
-                      )}>
-                        {isPaid ? 'PAID' : isHighArrears ? 'High arrears' : isPartial ? 'Partial' : 'Overdue'}
-                      </span>
-                    </p>
-                  </div>
+                        )}>
+                          {isPaid ? 'PAID' : isHighArrears ? 'High arrears' : isPartial ? 'Partial' : 'Overdue'}
+                        </span>
+                      </p>
+                    </div>
 
-                  {/* Remaining Balance shown ONCE (+ Paid only if Paid > 0) */}
-                  <div className="text-right shrink-0">
-                    <span className={cn(
-                      "text-sm sm:text-base font-bold font-mono tabular-nums block leading-tight",
-                      remaining <= 0 ? "text-white" : "text-red-500"
-                    )}>
-                      {formatCurrency(remaining)}
-                    </span>
-                    {paidAmount > 0 && (
-                      <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] block leading-tight mt-0.5">
-                        Paid {formatCurrency(paidAmount)}
-                      </span>
-                    )}
-                    {!isPaid && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          requestFullSettlement([t]);
-                        }}
-                        className="mt-1 px-2 py-0.5 bg-white/15 hover:bg-white/25 border border-white/35 rounded-md text-[10px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
-                        title={`Full Settlement for ${t.name}`}
-                      >
-                        Full Settlement
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Compact Row Actions */}
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {downloadReceipt && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          downloadReceipt(t);
-                        }}
-                        disabled={processingId === t.id}
-                        className="w-8 h-8 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                        title="Download Receipt"
-                        aria-label="Download Receipt"
-                      >
-                        {processingId === t.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                        ) : (
-                          <FileText className="w-4 h-4" />
+                    {/* Balance + Compact Row Actions */}
+                    <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3 shrink-0">
+                      <div className="flex items-center gap-2 sm:flex-col sm:items-end sm:gap-0.5">
+                        <span className={cn(
+                          "text-sm sm:text-base font-bold font-mono tabular-nums leading-tight whitespace-nowrap",
+                          remaining <= 0 ? "text-white" : "text-red-500"
+                        )}>
+                          {formatCurrency(remaining)}
+                        </span>
+                        {paidAmount > 0 && (
+                          <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] leading-tight whitespace-nowrap">
+                            Paid {formatCurrency(paidAmount)}
+                          </span>
                         )}
-                      </button>
-                    )}
+                      </div>
 
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        shareViaWhatsApp(t);
-                      }}
-                      className="w-8 h-8 rounded-lg hover:bg-white/15 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                      title="WhatsApp Reminder"
-                      aria-label="WhatsApp Reminder"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                    </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {!isPaid && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              requestFullSettlement([t]);
+                            }}
+                            className="mr-1 px-2 py-1 bg-white/10 hover:bg-white/20 border border-white/25 rounded-md text-[10px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+                            title={`Full Settlement for ${t.name}`}
+                          >
+                            Full Settlement
+                          </button>
+                        )}
+                        {downloadReceipt && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              downloadReceipt(t);
+                            }}
+                            disabled={processingId === t.id}
+                            className="w-7 h-7 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                            title="Download Receipt"
+                            aria-label="Download Receipt"
+                          >
+                            {processingId === t.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
 
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updateViewingTenantId(t.id);
-                      }}
-                      className="w-7 h-8 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                      title="Open Tenant"
-                      aria-label="Open Tenant"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            shareViaWhatsApp(t);
+                          }}
+                          className="w-7 h-7 rounded-lg hover:bg-white/15 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          title="WhatsApp Reminder"
+                          aria-label="WhatsApp Reminder"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateViewingTenantId(t.id);
+                          }}
+                          className="w-6 h-7 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          title="Open Tenant"
+                          aria-label="Open Tenant"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
@@ -1132,15 +1138,15 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
         )}
       </div>
 
-      {/* Compact Bottom Button for All-in-One Receipt Backup */}
+      {/* Compact Bottom Button for All Receipts Backup */}
       <button
         onClick={handleBulkDownload}
         disabled={!handleBulkDownload}
         className="w-full h-11 px-4 bg-[#161618] hover:bg-white/[0.06] border border-[#2C2C2E] text-white text-xs font-semibold rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
       >
-        <span className="flex items-center gap-2 text-[#E4E4E7] truncate">
-          <Archive className="w-4 h-4 text-amber-400 shrink-0" />
-          <span className="truncate">All-in-One Receipt Backup</span>
+        <span className="flex items-center gap-2 text-[#E4E4E7] whitespace-nowrap">
+          <Archive className="w-4 h-4 text-[#A1A1AA] shrink-0" />
+          <span>All Receipts Backup</span>
         </span>
         <span className="flex items-center gap-1.5 text-white font-bold uppercase tracking-wide text-[11px] shrink-0">
           <Download className="w-3.5 h-3.5" />

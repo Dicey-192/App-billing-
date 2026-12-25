@@ -22,15 +22,15 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
-  // Dynamic center FAB aligned strictly with core workflow (Meters/Readings or Collect)
+  // Consistent center FAB icon across all tabs aligned with core workflow
   const getFabConfig = () => {
     switch (currentView) {
       case 'payments':
-        return { icon: CreditCard, label: 'Collect Payment', tooltip: 'Collect Tenant Payment' };
+        return { icon: Zap, label: 'Collect Payment', tooltip: 'Collect Tenant Payment' };
       case 'settings':
-        return { icon: Plus, label: 'Add Property', tooltip: 'Register New Property' };
+        return { icon: Zap, label: 'Add Property', tooltip: 'Register New Property' };
       case 'bulk-readings':
-        return { icon: Users, label: 'Tenants', tooltip: 'Back to Tenants Ledger' };
+        return { icon: Zap, label: 'Tenants', tooltip: 'Back to Tenants Ledger' };
       case 'dashboard':
       case 'tenants':
       default:

@@ -260,12 +260,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 text-left pb-16">
-      {/* Page Header */}
-      <div className="border-b border-[#2C2C2E] pb-4">
-        <p className="text-[11px] font-bold text-[#A1A1AA] uppercase tracking-wider">System Settings</p>
-        <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-0.5">Preferences & Configurations</h2>
-      </div>
+    <div className="space-y-5 text-left pb-12">
 
       {/* Spacing & Layout for Settings Section Switcher */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -283,45 +278,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={() => setActiveSection('properties')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'properties' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Home className="w-4 h-4 text-amber-400 shrink-0" />
+                <Home className={`w-4 h-4 shrink-0 ${activeSection === 'properties' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Properties Directory</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'properties' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
 
             <button
               onClick={() => setActiveSection('rates')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'rates' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <SlidersHorizontal className="w-4 h-4 text-amber-400 shrink-0" />
+                <SlidersHorizontal className={`w-4 h-4 shrink-0 ${activeSection === 'rates' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Utility Rates</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'rates' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
 
             <button
               onClick={() => setActiveSection('history')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'history' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <History className="w-4 h-4 text-amber-400 shrink-0" />
+                <History className={`w-4 h-4 shrink-0 ${activeSection === 'history' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Transaction History</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'history' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
           </div>
 
@@ -335,30 +330,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={() => setActiveSection('utilities')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'utilities' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                <Calendar className={`w-4 h-4 shrink-0 ${activeSection === 'utilities' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Calendar Systems</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'utilities' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
 
             <button
               onClick={() => setActiveSection('other')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'other' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Info className="w-4 h-4 text-amber-400 shrink-0" />
+                <Info className={`w-4 h-4 shrink-0 ${activeSection === 'other' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Theme & Preferences</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'other' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
           </div>
 
@@ -372,30 +367,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={() => setActiveSection('backup')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'backup' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Upload className="w-4 h-4 text-amber-400 shrink-0" />
+                <Upload className={`w-4 h-4 shrink-0 ${activeSection === 'backup' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Cloud & Local Backups</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'backup' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
 
             <button
               onClick={() => setActiveSection('security')}
               className={`w-full h-12 px-3.5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all cursor-pointer active:scale-[0.99] ${
                 activeSection === 'security' 
-                  ? 'bg-[#181818] border border-[#2C2C2E] text-white shadow-sm' 
+                  ? 'bg-white/[0.08] border border-white/20 text-white shadow-sm' 
                   : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] border border-transparent'
               }`}
             >
               <div className="flex items-center gap-3">
-                <KeyRound className="w-4 h-4 text-amber-400 shrink-0" />
+                <KeyRound className={`w-4 h-4 shrink-0 ${activeSection === 'security' ? 'text-white' : 'text-[#A1A1AA]'}`} />
                 <span>Audit & Override Security</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+              <ChevronRight className={`w-4 h-4 ${activeSection === 'security' ? 'text-white' : 'text-[#A1A1AA]'}`} />
             </button>
           </div>
 
@@ -471,7 +466,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="Filter properties by ID or Name..."
                   value={propertySearch}
                   onChange={e => setPropertySearch(e.target.value)}
-                  className="w-full bg-[#111111] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500/50"
+                  className="w-full bg-[#111111] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-white/30"
                 />
               </div>
 
@@ -491,7 +486,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       >
                         <div className="flex items-center gap-3.5 min-w-0">
                           <div className="w-10 h-10 rounded-xl bg-white/5 border border-[#2C2C2E] flex items-center justify-center shrink-0">
-                            <Home className="w-5 h-5 text-amber-400" />
+                            <Home className="w-5 h-5 text-white" />
                           </div>
                           <div className="min-w-0">
                             <h4 className="text-base font-bold text-white truncate">
@@ -511,7 +506,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </div>
                           <button
                             onClick={() => setEditingRatesProperty(p)}
-                            className="p-2 bg-[#111111] hover:bg-amber-500/20 border border-[#2C2C2E] hover:border-amber-500/30 rounded-xl text-[#A1A1AA] hover:text-amber-400 cursor-pointer transition-all"
+                            className="p-2 bg-[#111111] hover:bg-white/10 border border-[#2C2C2E] hover:border-white/25 rounded-xl text-[#A1A1AA] hover:text-white cursor-pointer transition-all"
                             title="Edit Utility Rates Only"
                           >
                             <Edit2 className="w-3.5 h-3.5" />

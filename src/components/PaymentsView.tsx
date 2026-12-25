@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Property, Tenant } from '../types';
-import { formatCurrency, getTenantBillingDetails } from '../lib/utils';
+import { formatCurrency, formatCompactSummaryCurrency, getTenantBillingDetails } from '../lib/utils';
 import {
   Search,
   Download,
@@ -194,30 +194,30 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
       {/* Compact 2x2 Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E]">
+        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
           <span className="text-xs text-[#A1A1AA] font-medium block">Today's Collection</span>
-          <p className="text-lg sm:text-xl font-bold text-white font-mono tabular-nums mt-1 truncate">
-            {formatCurrency(stats.todayCollection)}
+          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+            {formatCompactSummaryCurrency(stats.todayCollection)}
           </p>
         </div>
 
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E]">
+        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
           <span className="text-xs text-[#A1A1AA] font-medium block">Pending Payments</span>
-          <p className={`text-lg sm:text-xl font-bold font-mono tabular-nums mt-1 truncate ${stats.pendingPayments > 0 ? 'text-rose-400' : 'text-white'}`}>
-            {formatCurrency(stats.pendingPayments)}
+          <p className={`text-[clamp(15px,4.2vw,20px)] font-bold font-mono tabular-nums mt-1 whitespace-nowrap ${stats.pendingPayments > 0 ? 'text-rose-400' : 'text-white'}`}>
+            {formatCompactSummaryCurrency(stats.pendingPayments)}
           </p>
         </div>
 
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E]">
+        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
           <span className="text-xs text-[#A1A1AA] font-medium block">Monthly Collection</span>
-          <p className="text-lg sm:text-xl font-bold text-white font-mono tabular-nums mt-1 truncate">
-            {formatCurrency(stats.totalCollectedThisMonth)}
+          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+            {formatCompactSummaryCurrency(stats.totalCollectedThisMonth)}
           </p>
         </div>
 
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] flex flex-col justify-between">
+        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-[#A1A1AA] font-medium truncate">Collection Efficiency</span>
+            <span className="text-[#A1A1AA] font-medium whitespace-nowrap">Efficiency</span>
             <span className="font-mono font-bold text-white tabular-nums shrink-0">{stats.collectionRatio}%</span>
           </div>
           <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-2.5">
@@ -278,49 +278,49 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
             {filteredPayments.map((p) => (
               <div
                 key={p.id}
-                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors"
+                className="px-3.5 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 hover:bg-white/[0.02] transition-colors"
               >
-                <div className="min-w-0">
-                  <p className="font-semibold text-sm text-white truncate">{p.tenantName}</p>
-                  <p className="text-xs text-[#A1A1AA] truncate mt-0.5">
-                    Room {p.roomNumber} · {p.propertyName} · {p.paymentMethod}
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-sm text-white leading-snug">{p.tenantName}</p>
+                  <p className="text-xs text-[#A1A1AA] leading-snug mt-0.5 break-words">
+                    {p.roomNumber} · {p.propertyName} · {p.paymentMethod}
                     {p.notes ? ` · ${p.notes}` : ''}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="text-right">
-                    <span className="font-mono tabular-nums text-sm font-bold text-white block">
+                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                  <div className="sm:text-right">
+                    <span className="font-mono tabular-nums text-sm font-bold text-white block whitespace-nowrap">
                       +{formatCurrency(p.amount)}
                     </span>
-                    <span className="text-[11px] font-mono text-[#A1A1AA] block">
+                    <span className="text-[11px] font-mono text-[#A1A1AA] block whitespace-nowrap">
                       {new Date(p.date).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5">
                     {downloadReceipt && (
                       <button
                         onClick={() => downloadReceipt(p.rawTenant)}
                         disabled={processingId === p.rawTenant?.id}
-                        className="w-8 h-8 hover:bg-white/10 rounded-lg text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                        className="w-7 h-7 hover:bg-white/10 rounded-lg text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
                         title="Download Receipt"
                         aria-label="Download Receipt"
                       >
                         {processingId === p.rawTenant?.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                         ) : (
-                          <Download className="w-4 h-4" />
+                          <Download className="w-3.5 h-3.5" />
                         )}
                       </button>
                     )}
                     <button
                       onClick={() => handleRefund(p.id, p.tenantId, p.tenantName, p.amount)}
-                      className="w-8 h-8 hover:bg-rose-500/15 text-[#A1A1AA] hover:text-rose-400 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-7 h-7 hover:bg-rose-500/15 text-[#A1A1AA] hover:text-rose-400 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
                       title="Refund / Void Payment"
                       aria-label="Refund / Void Payment"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Property, Tenant, BillHistoryEntry } from '../types';
-import { formatMonthStr, getTenantBillingDetails } from '../lib/utils';
+import { formatMonthStr, formatCompactSummaryCurrency, getTenantBillingDetails } from '../lib/utils';
 import {
   Users,
   DollarSign,
@@ -243,39 +243,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             {/* Compact 2x2 Summary Grid */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E]">
+              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Revenue Collected</span>
-                <p className="text-lg sm:text-2xl font-bold text-white font-mono tabular-nums tracking-tight mt-1 truncate">
-                  {currencyFormatter(stats.totalRevenue)}
+                <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-white font-mono tabular-nums tracking-tight mt-1 whitespace-nowrap">
+                  {formatCompactSummaryCurrency(stats.totalRevenue)}
                 </p>
               </div>
 
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E]">
+              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Outstanding Dues</span>
-                <p className={`text-lg sm:text-2xl font-bold font-mono tabular-nums tracking-tight mt-1 truncate ${stats.outstandingDue > 0 ? 'text-rose-400' : 'text-white'}`}>
-                  {currencyFormatter(stats.outstandingDue)}
+                <p className={`text-[clamp(15px,4.5vw,24px)] font-bold font-mono tabular-nums tracking-tight mt-1 whitespace-nowrap ${stats.outstandingDue > 0 ? 'text-rose-400' : 'text-white'}`}>
+                  {formatCompactSummaryCurrency(stats.outstandingDue)}
                 </p>
               </div>
 
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E]">
+              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Occupancy Rate</span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <p className="text-lg sm:text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
+                  <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-white font-mono tabular-nums tracking-tight">
                     {stats.occupancyRate}%
                   </p>
-                  <span className="text-[11px] text-[#A1A1AA] truncate">
-                    {stats.occupiedCount} active · {stats.distinctRooms} {stats.distinctRooms === 1 ? 'room' : 'rooms'}
+                  <span className="text-[11px] text-[#A1A1AA] leading-tight whitespace-nowrap">
+                    {stats.occupiedCount} active / {stats.distinctRooms} {stats.distinctRooms === 1 ? 'room' : 'rooms'}
                   </span>
                 </div>
               </div>
 
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E]">
+              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Collection Rate</span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <p className="text-lg sm:text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
+                  <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-white font-mono tabular-nums tracking-tight">
                     {stats.collectionRate}%
                   </p>
-                  <span className="text-[11px] text-[#A1A1AA] truncate">
+                  <span className="text-[11px] text-[#A1A1AA] leading-tight whitespace-nowrap">
                     {stats.paidCurrentBills}/{stats.totalCurrentBills} paid
                   </span>
                 </div>
@@ -313,13 +313,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="bg-[#161618] rounded-xl border border-[#2C2C2E] overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 border-b border-[#2C2C2E]">
                 <h2 className="text-sm font-semibold text-white">Top Outstanding Tenants</h2>
-                <button
-                  onClick={() => setView('tenants')}
-                  className="text-xs text-[#A1A1AA] hover:text-white flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
-                >
-                  <span>View all</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+                {topOutstandingTenants.length > 0 && (
+                  <button
+                    onClick={() => setView('tenants')}
+                    className="text-xs text-[#A1A1AA] hover:text-white flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>View all</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {topOutstandingTenants.length === 0 ? (
@@ -379,16 +381,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             {/* Real Recovery Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E]">
+              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Total Billed</span>
-                <p className="text-lg font-bold text-white font-mono tabular-nums mt-1">
-                  {currencyFormatter(stats.totalRevenue + stats.outstandingDue)}
+                <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+                  {formatCompactSummaryCurrency(stats.totalRevenue + stats.outstandingDue)}
                 </p>
               </div>
-              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E]">
+              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Collected</span>
-                <p className="text-lg font-bold text-white font-mono tabular-nums mt-1">
-                  {currencyFormatter(stats.totalRevenue)}
+                <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+                  {formatCompactSummaryCurrency(stats.totalRevenue)}
                 </p>
               </div>
               <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] col-span-2 sm:col-span-1">
