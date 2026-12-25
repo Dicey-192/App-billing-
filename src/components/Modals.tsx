@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Property, Tenant, ExpenseItem, PaymentRecord, HistoryTenantSnapshot, ManualOverrides, BillingVerificationIssue } from '../types';
-import { generateId, cn, formatCurrency, getTenantBillingDetails } from '../lib/utils';
+import { generateId, cn, formatCurrency, getTenantBillingDetails, formatMonthStr } from '../lib/utils';
 import { X, Plus, Trash2, Home, Users, Zap, Droplets, CreditCard, Upload, Download, Calendar, Clipboard, ArrowDownUp, Check, AlertTriangle, LayoutList, History as HistoryIcon, IndianRupee, CheckCircle2, Edit2, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -91,6 +91,17 @@ export const PropertyModal: React.FC<{
     electricRate: 7,
     waterRate: 15,
   });
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormData(initialData || {
+        name: '',
+        address: '',
+        electricRate: 7,
+        waterRate: 15,
+      });
+    }
+  }, [isOpen, initialData]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -424,6 +435,26 @@ export const TenantModal: React.FC<{
 
   const [newExpense, setNewExpense] = useState({ name: '', amount: 0 });
 
+  useEffect(() => {
+    if (isOpen) {
+      setFormData(initialData || {
+        name: '',
+        roomNumber: '',
+        rent: 0,
+        previousDues: 0,
+        advancePayment: 0,
+        prevElecReading: 0,
+        currElecReading: 0,
+        prevWaterReading: 0,
+        currWaterReading: 0,
+        isPaid: false,
+        expenses: [],
+        whatsappNumber: '',
+      });
+      setNewExpense({ name: '', amount: 0 });
+    }
+  }, [isOpen, initialData, propertyId]);
+
   const addExpense = () => {
     if (newExpense.name && newExpense.amount > 0) {
       setFormData({
@@ -491,7 +522,7 @@ export const TenantModal: React.FC<{
           <div>
             <label className="label">Advance / Prepaid Amount</label>
             <input type="number" placeholder="0" className="input bg-slate-900/50 font-mono" value={formData.advancePayment ?? 0} onChange={e => setFormData({ ...formData, advancePayment: Number(e.target.value) })} />
-            <p className="text-[10px] text-emerald-400 mt-1">Subtracted from bill as prepaid credit</p>
+            <p className="text-[10px] text-white mt-1">Subtracted from bill as prepaid credit</p>
           </div>
         </div>
 
@@ -579,24 +610,34 @@ export const BatchReadingModal: React.FC<{
     Object.fromEntries(tenants.map(t => [t.id, { currElec: t.currElecReading, currWater: t.currWaterReading }]))
   );
 
+  const tenantIdsKey = tenants.map(t => t.id).join(',');
+
   React.useEffect(() => {
-    setReadings(Object.fromEntries(tenants.map(t => [t.id, { currElec: t.currElecReading, currWater: t.currWaterReading }])));
-  }, [tenants]);
+    if (isOpen) {
+      setReadings(Object.fromEntries(tenants.map(t => [t.id, { currElec: t.currElecReading, currWater: t.currWaterReading }])));
+    }
+  }, [isOpen, tenantIdsKey]);
 
   const handleUpdate = (id: string, field: 'currElec' | 'currWater', value: number) => {
     const cleanVal = isNaN(value) ? 0 : value;
-    setReadings(prev => {
-      const next = {
-        ...prev,
-        [id]: { ...prev[id], [field]: cleanVal }
-      };
-      // Order 2: Save immediately to permanent storage without waiting for submit
-      const tenant = tenants.find(t => t.id === id);
-      const currElec = field === 'currElec' ? cleanVal : (next[id]?.currElec ?? tenant?.currElecReading ?? 0);
-      const currWater = field === 'currWater' ? cleanVal : (next[id]?.currWater ?? tenant?.currWaterReading ?? 0);
-      onSave([{ id, currElec, currWater }]);
-      return next;
-    });
+    const tenant = tenants.find(t => t.id === id);
+    const currentEntry = readings[id] || {
+      currElec: tenant?.currElecReading ?? 0,
+      currWater: tenant?.currWaterReading ?? 0
+    };
+    const updatedEntry = { ...currentEntry, [field]: cleanVal };
+
+    setReadings(prev => ({
+      ...prev,
+      [id]: updatedEntry
+    }));
+
+    // Order 2: Save immediately outside state updater to permanent storage
+    onSave([{
+      id,
+      currElec: updatedEntry.currElec,
+      currWater: updatedEntry.currWater
+    }]);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -712,7 +753,7 @@ export const RolloverPromptModal: React.FC<{
             <Calendar className="w-8 h-8" />
           </div>
           <div className="space-y-1">
-            <h4 className="text-xl font-bold text-white uppercase tracking-wide">Roll over to {month}?</h4>
+            <h4 className="text-xl font-bold text-white uppercase tracking-wide">Roll over to {formatMonthStr(month) || month}?</h4>
             <p className="text-xs text-slate-400">
               This starts a new billing month, archives all current records, and synchronizes accounts.
             </p>
@@ -872,7 +913,7 @@ export const PaymentModal: React.FC<{
               </div>
               <div className="p-4 bg-white/5 rounded-2xl border border-white/5 text-center">
                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Balance</p>
-                 <p className={cn("text-lg font-bold font-mono", (billingDetails.outstandingBalance ?? 0) > 0 ? "text-rose-400" : "text-emerald-400")}>
+                 <p className={cn("text-lg font-bold font-mono", (billingDetails.outstandingBalance ?? 0) > 0 ? "text-rose-400" : "text-white")}>
                    ₹{(billingDetails.outstandingBalance ?? 0).toLocaleString()}
                  </p>
               </div>
@@ -886,7 +927,7 @@ export const PaymentModal: React.FC<{
                        {activeTenant.payments.map((p) => (
                          <div key={p.id} className="flex justify-between items-center px-3 py-2 bg-slate-900/50 rounded-xl border border-white/5 text-[10px]">
                             <div className="flex items-center gap-2">
-                               <Check className="w-3 h-3 text-emerald-500" />
+                               <Check className="w-3 h-3 text-white" />
                                <span className="font-bold text-white">₹{p.amount.toLocaleString()}</span>
                                <span className="text-slate-500 italic">— {p.note || 'No note'}</span>
                             </div>
@@ -948,21 +989,31 @@ export const BulkTableModal: React.FC<{
     Object.fromEntries(tenants.map(t => [t.id, { currElec: t.currElecReading, currWater: t.currWaterReading }]))
   );
 
+  const tenantIdsKey = tenants.map(t => t.id).join(',');
+
   useEffect(() => {
-    setReadings(Object.fromEntries(tenants.map(t => [t.id, { currElec: t.currElecReading, currWater: t.currWaterReading }])));
-  }, [tenants, isOpen]);
+    if (isOpen) {
+      setReadings(Object.fromEntries(tenants.map(t => [t.id, { currElec: t.currElecReading, currWater: t.currWaterReading }])));
+    }
+  }, [isOpen, tenantIdsKey]);
 
   const handleUpdate = (id: string, field: 'currElec' | 'currWater', value: number) => {
     const cleanVal = isNaN(value) ? 0 : value;
-    setReadings(prev => {
-      const next = { ...prev, [id]: { ...prev[id], [field]: cleanVal } };
-      // Order 2: Save immediately to permanent storage without waiting for submit
-      const tenant = tenants.find(t => t.id === id);
-      const currElec = field === 'currElec' ? cleanVal : (next[id]?.currElec ?? tenant?.currElecReading ?? 0);
-      const currWater = field === 'currWater' ? cleanVal : (next[id]?.currWater ?? tenant?.currWaterReading ?? 0);
-      onSave([{ id, currElec, currWater }]);
-      return next;
-    });
+    const tenant = tenants.find(t => t.id === id);
+    const currentEntry = readings[id] || {
+      currElec: tenant?.currElecReading ?? 0,
+      currWater: tenant?.currWaterReading ?? 0
+    };
+    const updatedEntry = { ...currentEntry, [field]: cleanVal };
+
+    setReadings(prev => ({ ...prev, [id]: updatedEntry }));
+
+    // Order 2: Save immediately outside state updater to permanent storage
+    onSave([{
+      id,
+      currElec: updatedEntry.currElec,
+      currWater: updatedEntry.currWater
+    }]);
   };
 
   const handleQuickFill = (type: 'zero' | 'add5_elec' | 'add1_water') => {
@@ -1072,7 +1123,7 @@ export const BulkTableModal: React.FC<{
                   {/* Contract Rent display */}
                   <div className="flex items-center justify-between text-xs bg-[#0a0a0a] border border-white/10 px-3 py-1.5 rounded-xl">
                     <span className="text-neutral-400 font-mono text-[11px] uppercase tracking-wider">Contract Rent:</span>
-                    <span className="text-emerald-400 font-mono font-bold text-xs sm:text-sm">
+                    <span className="text-white font-mono font-bold text-xs sm:text-sm">
                       ₹{contractRent.toLocaleString()}
                     </span>
                   </div>
@@ -1225,17 +1276,11 @@ export const HistoryDetailModal: React.FC<{
   useEffect(() => {
     if (selectedTenant && entry) {
       const p = entry.snapshot.property;
-      const elecUnits = Math.max(0, selectedTenant.currElecReading - selectedTenant.prevElecReading);
-      const waterUnits = Math.max(0, selectedTenant.currWaterReading - selectedTenant.prevWaterReading);
-      const totalExtra = (selectedTenant.expenses || []).reduce((acc: number, exp: any) => acc + exp.amount, 0);
-      const computedOpening = selectedTenant.manualOverrides?.openingBalance ?? selectedTenant.openingBalance ?? selectedTenant.previousDues ?? 0;
-      const baseCharges = selectedTenant.rent + (elecUnits * p.electricRate) + (waterUnits * p.waterRate) + totalExtra;
-      const computedTotalDue = selectedTenant.manualOverrides?.totalDue ?? (computedOpening + baseCharges);
-      
-      setOverrideOpening(computedOpening);
-      setOverrideTotalDue(computedTotalDue);
-      setOverridePaidAmount(selectedTenant.manualOverrides?.paidAmount ?? selectedTenant.paidAmount ?? 0);
-      setOverrideIsPaid(selectedTenant.manualOverrides?.isPaid ?? selectedTenant.isPaid ?? false);
+      const b = getTenantBillingDetails(selectedTenant, p);
+      setOverrideOpening(b.openingBalance);
+      setOverrideTotalDue(b.totalDue);
+      setOverridePaidAmount(b.paidAmount);
+      setOverrideIsPaid(b.isPaid);
     }
   }, [selectedTenantId, entry, selectedTenant]);
 
@@ -1245,17 +1290,14 @@ export const HistoryDetailModal: React.FC<{
     if (!selectedTenantId || paymentAmount <= 0) return;
     
     const tenant = entry.snapshot.tenants.find((t: any) => t.id === selectedTenantId);
+    if (!tenant) return;
     const p = entry.snapshot.property;
-    const elecUnits = Math.max(0, tenant.currElecReading - tenant.prevElecReading);
-    const waterUnits = Math.max(0, tenant.currWaterReading - tenant.prevWaterReading);
-    const totalExtra = tenant.expenses.reduce((acc: number, exp: any) => acc + exp.amount, 0);
-    const totalDue = tenant.rent + (elecUnits * p.electricRate) + (waterUnits * p.waterRate) + totalExtra + tenant.previousDues;
+    const b = getTenantBillingDetails(tenant, p);
 
     const currentPayments = Array.isArray(tenant.payments) ? tenant.payments : [];
-    const currentPaid = typeof tenant.paidAmount === 'number' ? tenant.paidAmount : (tenant.isPaid ? totalDue : 0);
-    const newPaidAmount = currentPaid + paymentAmount;
-    const remainingBalance = Math.max(0, totalDue - newPaidAmount);
-    const isFullyPaid = newPaidAmount >= totalDue;
+    const newPaidAmount = b.paidAmount + paymentAmount;
+    const remainingBalance = Math.max(0, b.totalDue - newPaidAmount);
+    const isFullyPaid = remainingBalance <= 0;
 
     const newRecord: PaymentRecord = {
       id: generateId(),
@@ -1268,7 +1310,14 @@ export const HistoryDetailModal: React.FC<{
     onUpdateTenant?.(entry.id, selectedTenantId, {
       payments: [...currentPayments, newRecord],
       paidAmount: newPaidAmount,
-      isPaid: isFullyPaid
+      isPaid: isFullyPaid,
+      ...(tenant.manualOverrides ? {
+        manualOverrides: {
+          ...tenant.manualOverrides,
+          paidAmount: newPaidAmount,
+          isPaid: isFullyPaid
+        }
+      } : {})
     });
 
     setPaymentAmount(0);
@@ -1295,17 +1344,12 @@ export const HistoryDetailModal: React.FC<{
         <div className="grid grid-cols-1 gap-3">
           {entry.snapshot.tenants.map((t: any) => {
             const p = entry.snapshot.property;
-            const elecUnits = Math.max(0, t.currElecReading - t.prevElecReading);
-            const waterUnits = Math.max(0, t.currWaterReading - t.prevWaterReading);
-            const totalExtra = t.expenses.reduce((acc: number, exp: any) => acc + exp.amount, 0);
-            
-            // Core Logic: totalDue in history should use openingBalance if it exists, otherwise fallback to previousDues
-            const opening = t.openingBalance || t.previousDues || 0;
-            const currentCharges = t.rent + (elecUnits * p.electricRate) + (waterUnits * p.waterRate) + totalExtra;
-            const totalDue = currentCharges + opening;
-            
-            const paid = t.paidAmount || (t.isPaid ? totalDue : 0);
-            const balance = totalDue - paid;
+            const b = getTenantBillingDetails(t, p);
+            const opening = b.openingBalance;
+            const currentCharges = b.baseRent + b.electricityCharges + b.waterCharges + b.otherFees;
+            const totalDue = b.totalDue;
+            const paid = b.paidAmount;
+            const balance = b.remaining;
 
             return (
               <div key={t.id} className="relative group">
@@ -1363,11 +1407,11 @@ export const HistoryDetailModal: React.FC<{
                         </div>
                         <div>
                           <p className="text-[9px] uppercase tracking-widest font-black text-slate-600 mb-0.5">Paid Amount</p>
-                          <p className="text-sm font-bold text-emerald-400 font-mono">₹{paid.toLocaleString()}</p>
+                          <p className="text-sm font-bold text-white font-mono">₹{paid.toLocaleString()}</p>
                         </div>
                         <div>
                           <p className="text-[9px] uppercase tracking-widest font-black text-slate-600 mb-0.5">Outstanding</p>
-                          <p className={cn("text-sm font-bold font-mono", balance > 0 ? "text-rose-400" : "text-emerald-500")}>
+                          <p className={cn("text-sm font-bold font-mono", balance > 0 ? "text-rose-400" : "text-white")}>
                             ₹{balance.toLocaleString()}
                           </p>
                         </div>
@@ -1377,9 +1421,9 @@ export const HistoryDetailModal: React.FC<{
                     <div className="flex flex-col items-end gap-2">
                        <span className={cn(
                          "px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border transition-colors",
-                         t.isPaid ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : balance < totalDue && paid > 0 ? "bg-amber-500/10 text-amber-400 border-amber-500/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                         b.isPaid ? "bg-white/10 text-white border-white/20" : balance < totalDue && paid > 0 ? "bg-amber-500/10 text-amber-400 border-amber-500/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
                        )}>
-                         {t.isPaid ? 'Settled' : balance < totalDue && paid > 0 ? 'Partial' : 'Outstanding'}
+                         {b.isPaid ? 'Settled' : balance < totalDue && paid > 0 ? 'Partial' : 'Outstanding'}
                        </span>
                        <button 
                         onClick={() => setSelectedTenantId(selectedTenantId === t.id ? null : t.id)}
@@ -1410,7 +1454,7 @@ export const HistoryDetailModal: React.FC<{
                               {t.payments.map((rec: PaymentRecord) => (
                                 <div key={rec.id} className="flex justify-between items-center text-xs py-2 px-3 bg-white/5 rounded-lg border border-white/5">
                                   <div className="flex items-center gap-3">
-                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <Check className="w-3 h-3 text-white" />
                                     <span className="font-mono text-slate-300">₹{rec.amount.toLocaleString()}</span>
                                     {rec.note && <span className="text-[10px] text-slate-500 italic">— {rec.note}</span>}
                                   </div>
@@ -1503,7 +1547,11 @@ export const HistoryDetailModal: React.FC<{
                                     }
 
                                     onUpdateTenant?.(entry.id, selectedTenant.id, {
+                                      paidAmount: overridePaidAmount,
+                                      isPaid: overrideIsPaid,
+                                      previousDues: overrideOpening,
                                       manualOverrides: {
+                                        ...(selectedTenant.manualOverrides || {}),
                                         openingBalance: overrideOpening,
                                         totalDue: overrideTotalDue,
                                         paidAmount: overridePaidAmount,
@@ -1608,8 +1656,8 @@ export const TenantProfileModal: React.FC<{
     setValidationError(null);
   }, [tenant.id, isOpen, billing.baseRent, billing.electricityCharges, billing.waterCharges, billing.otherFees, billing.openingBalance, billing.paidAmount]);
 
-  // Real-time calculated live total due matching direct edits
-  const liveTotalDue = baseRent + elecCharges + waterCharges + otherFees + openingBalance;
+  // Real-time calculated live total due matching direct edits (including prepaid advance deduction)
+  const liveTotalDue = Math.max(0, baseRent + elecCharges + waterCharges + otherFees + openingBalance - billing.advance);
   const liveOutstanding = Math.max(0, liveTotalDue - billing.paidAmount);
 
   // Filter history entries that contain records for this tenant
@@ -1619,12 +1667,15 @@ export const TenantProfileModal: React.FC<{
 
   const handleSave = () => {
     onSaveBillEdit(tenant.id, {
+      ...(tenant.manualOverrides || {}),
       baseRent,
       electricityCharges: elecCharges,
       waterCharges: waterCharges,
       otherFees: otherFees,
       openingBalance,
-      totalDue: liveTotalDue
+      totalDue: liveTotalDue,
+      paidAmount: billing.paidAmount,
+      isPaid: liveOutstanding <= 0
     });
     setIsEditing(false);
   };
@@ -1648,23 +1699,32 @@ export const TenantProfileModal: React.FC<{
     if (valueToSave < 0 || valueToSave > billing.totalDue) {
       return;
     }
-    const isFullyPaid = valueToSave >= billing.totalDue;
-    const currentPaid = billing.paidAmount;
-    const delta = valueToSave - currentPaid;
-    let updatedPayments = [...(tenant.payments || [])];
     const remainingBalance = Math.max(0, billing.totalDue - valueToSave);
+    const isFullyPaid = remainingBalance <= 0;
+    const existingPayments = [...(tenant.payments || [])];
+    const currentPaymentsSum = existingPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const delta = valueToSave - currentPaymentsSum;
+    let updatedPayments = existingPayments;
 
-    if (delta > 0) {
-      const newRecord: PaymentRecord = {
+    if (valueToSave === 0) {
+      updatedPayments = [];
+    } else if (delta > 0.001) {
+      updatedPayments.push({
         id: generateId(),
-        amount: delta,
+        amount: Number(delta.toFixed(2)),
         date: Date.now(),
         note: 'Payment Recorded via Profile',
         remainingBalance: remainingBalance
-      };
-      updatedPayments.push(newRecord);
-    } else if (valueToSave === 0) {
-      updatedPayments = [];
+      });
+    } else if (delta < -0.001) {
+      // Trim/reconcile payments downward so sum(payments) === valueToSave
+      updatedPayments = [{
+        id: generateId(),
+        amount: valueToSave,
+        date: Date.now(),
+        note: 'Adjusted Payment via Profile',
+        remainingBalance: remainingBalance
+      }];
     }
     
     onUpdateTenant(tenant.id, {
@@ -1729,7 +1789,7 @@ export const TenantProfileModal: React.FC<{
       lines.push(escapeCSV("--- ITEMIZED ADDITIONAL EXPENSES ---"));
       lines.push([escapeCSV("Expense Title"), escapeCSV("Amount")].join(","));
       tenant.expenses.forEach(exp => {
-        lines.push([escapeCSV(exp.title), escapeCSV(exp.amount)].join(","));
+        lines.push([escapeCSV(exp.name || (exp as any).title || 'Expense'), escapeCSV(exp.amount)].join(","));
       });
       lines.push("");
     }
@@ -1850,7 +1910,7 @@ export const TenantProfileModal: React.FC<{
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
                 onClick={handleExportTenantCSV}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg"
+                className="px-4 py-2 bg-white hover:bg-neutral-200 text-[#050505] rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg"
                 title="Download full CSV report for this tenant"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -1989,13 +2049,13 @@ export const TenantProfileModal: React.FC<{
               <div className="p-4 bg-white/5 rounded-2xl border border-white/5 flex justify-between items-center mt-2">
                 <div>
                   <span className="text-[10px] text-slate-500 uppercase tracking-widest font-bold">Outstanding Balance</span>
-                  <p className={cn("text-lg font-black font-mono", billing.outstandingBalance > 0 ? "text-rose-400" : "text-emerald-400")}>
+                  <p className={cn("text-lg font-black font-mono", billing.outstandingBalance > 0 ? "text-rose-400" : "text-white")}>
                     ₹{billing.outstandingBalance.toLocaleString()}
                   </p>
                 </div>
                 <span className={cn(
                   "px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border",
-                  tenant.isPaid ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : billing.paidAmount > 0 ? "bg-amber-500/10 text-amber-400 border-amber-500/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                  tenant.isPaid ? "bg-white/10 text-white border-white/20" : billing.paidAmount > 0 ? "bg-amber-500/10 text-amber-400 border-amber-500/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
                 )}>
                   {tenant.isPaid ? 'Settled' : billing.paidAmount > 0 ? 'Partial' : 'Unpaid'}
                 </span>
@@ -2014,7 +2074,7 @@ export const TenantProfileModal: React.FC<{
                 
                 <div className="flex gap-2">
                   <div className="relative flex-1">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-slate-400 text-xs font-bold">₦</span>
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-slate-400 text-xs font-bold">₹</span>
                     <input
                       type="number"
                       step="any"
@@ -2023,7 +2083,7 @@ export const TenantProfileModal: React.FC<{
                         "input pl-8 text-xs font-mono bg-slate-950 text-amber-300 border border-white/10 focus:border-amber-500 w-full transition-colors h-10 rounded-xl",
                         validationError && "border-rose-500 focus:border-rose-500 text-rose-400"
                       )}
-                      placeholder="Enter amount (₦)..."
+                      placeholder="Enter amount (₹)..."
                       value={partialPayment === 0 && isFocused === false ? "" : partialPayment}
                       onChange={e => {
                         const val = e.target.value === "" ? 0 : Number(e.target.value);
@@ -2056,9 +2116,9 @@ export const TenantProfileModal: React.FC<{
                   <p className="text-[10px] text-rose-400 font-semibold">{validationError}</p>
                 ) : (
                   <div className="text-[10px] text-slate-400 flex justify-between items-center bg-white/[0.02] p-2 rounded-lg border border-white/[0.02]">
-                    <span className="font-bold">Partial Payment (₦)</span>
+                    <span className="font-bold">Partial Payment (₹)</span>
                     <span className="font-mono">
-                      Remaining Balance: ₦{Math.max(0, billing.totalDue - partialPayment).toLocaleString()}
+                      Remaining Balance: ₹{Math.max(0, billing.totalDue - partialPayment).toLocaleString()}
                     </span>
                   </div>
                 )}
@@ -2090,14 +2150,14 @@ export const TenantProfileModal: React.FC<{
                         <span className="font-bold text-sm text-white">{h.month}</span>
                         <span className={cn(
                           "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border",
-                          histTenant.isPaid ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                          histTenant.isPaid ? "bg-white/10 text-white border-white/20" : "bg-rose-500/10 text-rose-400 border-rose-500/20"
                         )}>
                           {histTenant.isPaid ? 'Paid' : 'Due'}
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-500 font-mono">
                         Charges: <span className="text-slate-300 font-bold">₹{detail.totalDue.toLocaleString()}</span> &bull; 
-                        Paid: <span className="text-emerald-400 font-bold">₹{detail.paidAmount.toLocaleString()}</span> &bull;
+                        Paid: <span className="text-white font-bold">₹{detail.paidAmount.toLocaleString()}</span> &bull;
                         Outstanding: <span className="text-rose-400 font-bold">₹{detail.outstandingBalance.toLocaleString()}</span>
                       </div>
                     </div>
@@ -2234,6 +2294,7 @@ export const EditTenantContractModal: React.FC<{
   const [waterCharges, setWaterCharges] = useState<number>(0);
 
   const [openingBalance, setOpeningBalance] = useState<number>(0);
+  const [advanceAmount, setAdvanceAmount] = useState<number>(0);
   const [otherFees, setOtherFees] = useState<number>(0);
   const [paidAmount, setPaidAmount] = useState<number>(0);
 
@@ -2253,8 +2314,11 @@ export const EditTenantContractModal: React.FC<{
         : Math.max(0, cWater - pWater) * waterRate;
 
       const oBal = tenant.manualOverrides?.openingBalance !== undefined ? tenant.manualOverrides.openingBalance : (tenant.previousDues || 0);
+      const adv = tenant.manualOverrides?.advanceAmount !== undefined ? tenant.manualOverrides.advanceAmount : (tenant.advancePayment || 0);
       const oFees = tenant.manualOverrides?.otherFees !== undefined ? tenant.manualOverrides.otherFees : ((tenant.expenses || []).reduce((s, e) => s + e.amount, 0));
-      const pAmt = tenant.manualOverrides?.paidAmount !== undefined ? tenant.manualOverrides.paidAmount : (tenant.paidAmount || 0);
+      const pAmt = property
+        ? getTenantBillingDetails(tenant, property).paidAmount
+        : (tenant.manualOverrides?.paidAmount !== undefined ? tenant.manualOverrides.paidAmount : (tenant.paidAmount || 0));
 
       setBaseRent(initRent);
       setPrevElec(pElec);
@@ -2264,6 +2328,7 @@ export const EditTenantContractModal: React.FC<{
       setCurrWater(cWater);
       setWaterCharges(wCharges);
       setOpeningBalance(oBal);
+      setAdvanceAmount(adv);
       setOtherFees(oFees);
       setPaidAmount(pAmt);
     }
@@ -2286,13 +2351,43 @@ export const EditTenantContractModal: React.FC<{
   const elecUnits = Math.max(0, currElec - prevElec);
   const waterUnits = Math.max(0, currWater - prevWater);
 
-  const totalPeriodBilling = baseRent + elecCharges + waterCharges + otherFees + openingBalance;
-  const remainingOutstanding = totalPeriodBilling - paidAmount;
+  const totalPeriodBilling = Math.max(0, baseRent + elecCharges + waterCharges + otherFees + openingBalance - advanceAmount);
+  const remainingOutstanding = Math.max(0, totalPeriodBilling - paidAmount);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!tenant) return;
-    const isPaid = paidAmount >= totalPeriodBilling;
+    const isPaid = remainingOutstanding <= 0;
+
+    // Keep payments array in sync with edited paidAmount to prevent verification discrepancies
+    const existingPayments = [...(tenant.payments || [])];
+    const existingSum = existingPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    let syncedPayments = existingPayments;
+    if (paidAmount <= 0) {
+      syncedPayments = [];
+    } else if (Math.abs(paidAmount - existingSum) > 0.01) {
+      const delta = paidAmount - existingSum;
+      if (delta > 0) {
+        syncedPayments = [
+          ...existingPayments,
+          {
+            id: generateId(),
+            amount: Number(delta.toFixed(2)),
+            date: Date.now(),
+            note: 'Contract Payment Adjustment',
+            remainingBalance: remainingOutstanding
+          }
+        ];
+      } else {
+        syncedPayments = [{
+          id: generateId(),
+          amount: paidAmount,
+          date: Date.now(),
+          note: 'Contract Payment Override',
+          remainingBalance: remainingOutstanding
+        }];
+      }
+    }
 
     onUpdateTenant(tenant.id, {
       rent: baseRent,
@@ -2301,6 +2396,8 @@ export const EditTenantContractModal: React.FC<{
       prevWaterReading: prevWater,
       currWaterReading: currWater,
       previousDues: openingBalance,
+      advancePayment: advanceAmount,
+      payments: syncedPayments,
       paidAmount: paidAmount,
       isPaid: isPaid,
       manualOverrides: {
@@ -2308,6 +2405,7 @@ export const EditTenantContractModal: React.FC<{
         electricityCharges: elecCharges,
         waterCharges: waterCharges,
         openingBalance,
+        advanceAmount,
         otherFees,
         totalDue: totalPeriodBilling,
         paidAmount,
@@ -2446,8 +2544,8 @@ export const EditTenantContractModal: React.FC<{
           </div>
         </div>
 
-        {/* Opening Arrears & Other Fees */}
-        <div className="grid grid-cols-2 gap-3">
+        {/* Opening Arrears, Advance & Other Fees */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-1">
             <label className="text-[10px] uppercase font-bold text-rose-400 tracking-wider block">
               Opening Arrears (₹)
@@ -2458,6 +2556,19 @@ export const EditTenantContractModal: React.FC<{
               value={openingBalance}
               onChange={e => setOpeningBalance(Number(e.target.value))}
               className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-rose-300 w-full"
+            />
+          </div>
+
+          <div className="bg-[#181818] p-4 rounded-2xl border border-white/10 space-y-1">
+            <label className="text-[10px] uppercase font-bold text-white tracking-wider block">
+              Advance / Prepaid (₹)
+            </label>
+            <input
+              type="number"
+              step="any"
+              value={advanceAmount}
+              onChange={e => setAdvanceAmount(Number(e.target.value))}
+              className="input bg-[#0D0D0D] border-white/10 font-mono text-sm font-bold text-white w-full"
             />
           </div>
 
@@ -2483,21 +2594,21 @@ export const EditTenantContractModal: React.FC<{
           </div>
 
           <div className="flex justify-between items-center text-xs font-black">
-            <span className="text-emerald-400 uppercase font-sans">TOTAL AMOUNT PAID</span>
+            <span className="text-white uppercase font-sans">TOTAL AMOUNT PAID</span>
             <div className="w-36">
               <input
                 type="number"
                 step="any"
                 value={paidAmount}
                 onChange={e => setPaidAmount(Number(e.target.value))}
-                className="input bg-[#0D0D0D] border-emerald-500/40 text-emerald-300 font-mono text-right font-bold text-sm w-full py-1 px-2"
+                className="input bg-[#0D0D0D] border-white/40 text-white font-mono text-right font-bold text-sm w-full py-1 px-2"
               />
             </div>
           </div>
 
           <div className="flex justify-between items-center text-xs font-black pt-2 border-t border-white/10">
             <span className="text-slate-300 uppercase font-sans">REMAINING OUTSTANDING BALANCE</span>
-            <span className={`text-lg font-black ${remainingOutstanding > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+            <span className={`text-lg font-black ${remainingOutstanding > 0 ? 'text-rose-400' : 'text-white'}`}>
               ₹{remainingOutstanding.toLocaleString()}
             </span>
           </div>
@@ -2559,13 +2670,13 @@ export function BillingVerificationModal({
               </div>
               <p className="text-xs text-amber-300 font-mono bg-amber-500/10 p-2.5 rounded-xl border border-amber-500/20">{err.issue}</p>
               <div className="text-[11px] text-slate-400 font-mono flex justify-between">
-                <span>Expected True Arrears: <strong className="text-emerald-400">{formatCurrency(err.expectedArrears)}</strong></span>
+                <span>Expected True Arrears: <strong className="text-white">{formatCurrency(err.expectedArrears)}</strong></span>
               </div>
             </div>
           ))}
         </div>
 
-        <div className="p-4 bg-emerald-500/5 border border-emerald-500/15 rounded-2xl text-xs text-emerald-300 space-y-1">
+        <div className="p-4 bg-white/5 border border-white/15 rounded-2xl text-xs text-white space-y-1">
           <p className="font-bold">Recommended Resolution:</p>
           <p className="text-slate-300">Click <strong>Auto-Fix & Sync Balances</strong> below to automatically reconcile recorded payments with tenant profile balances and unblock the new billing cycle.</p>
         </div>
@@ -2581,7 +2692,7 @@ export function BillingVerificationModal({
           <button
             type="button"
             onClick={onAutoFix}
-            className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black uppercase tracking-wider rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+            className="px-5 py-2.5 bg-white hover:bg-neutral-200 text-black text-xs font-black uppercase tracking-wider rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             Auto-Fix & Sync Balances

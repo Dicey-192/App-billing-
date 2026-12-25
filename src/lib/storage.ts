@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { AppData, Property, Tenant, BillHistoryEntry, HistoryTenantSnapshot, SubscriptionPlan } from '../types';
 import { db } from './db';
 import { getIdbItem, setIdbItem, saveAppDataToIndexedDB, loadAppDataFromIndexedDB, requestStoragePersistence } from './indexedDb';
+import { getTenantBillingDetails } from './utils';
 
 const STORAGE_KEY = 'rentflo_billing_data';
 
@@ -109,14 +110,14 @@ export function normalizeAndValidateBackup(raw: any): AppData {
  * Saves immediately to localStorage (multiple keys), IndexedDB (local DB), BackendDB, and Server disk.
  * Includes overwrite protection: never overwrites real saved data with empty data.
  */
-export function persistEverywhere(appData: AppData, forceEmpty: boolean = false): AppData {
+export function persistEverywhere(appData: AppData, forceEmpty: boolean = false, preserveTimestamp: boolean = false): AppData {
   if (!appData || typeof appData !== 'object') return appData;
 
   const now = Date.now();
   const stampedData: AppData = {
     ...appData,
-    _timestamp: now,
-    _lastSavedAt: now,
+    _timestamp: preserveTimestamp && appData._timestamp ? appData._timestamp : now,
+    _lastSavedAt: preserveTimestamp && appData._lastSavedAt ? appData._lastSavedAt : now,
   };
 
   const incomingProps = Array.isArray(stampedData.properties) ? stampedData.properties.length : 0;
@@ -132,26 +133,20 @@ export function persistEverywhere(appData: AppData, forceEmpty: boolean = false)
     }
   }
 
-  // 1. Synchronous localStorage writes to all key variants
+  // 1. Synchronous localStorage writes (primary + backup without redundant 6x quota bloat)
   try {
     const envelope = {
-      _timestamp: now,
+      _timestamp: stampedData._timestamp,
       payload: stampedData
     };
     const stringified = JSON.stringify(envelope);
     localStorage.setItem('_nexum_db_' + STORAGE_KEY, stringified);
     localStorage.setItem(STORAGE_KEY, stringified);
-    localStorage.setItem('_nexum_db_rentflo_billing_data', stringified);
-    localStorage.setItem('rentflo_billing_data', stringified);
-    localStorage.setItem('_nexum_db_artha_billing_data', stringified);
-    localStorage.setItem('artha_billing_data', stringified);
-    
-    // EMERGENCY_BACKUP
+
     const backupEnvelope = {
-      _timestamp: now,
+      _timestamp: stampedData._timestamp,
       data: {
-        rentflo_billing_data: stringified,
-        artha_billing_data: stringified
+        rentflo_billing_data: stringified
       }
     };
     localStorage.setItem('EMERGENCY_BACKUP', JSON.stringify(backupEnvelope));
@@ -207,6 +202,8 @@ export function performRecalculation(prev: AppData): AppData {
       return entry;
     }
 
+    const isBillPreview = String(entry.id || '').startsWith('bill_');
+
     const updatedTenants = entry.snapshot.tenants.map((t: any) => {
       let openingBalance = tenantBalances.get(t.id) ?? 0;
       
@@ -217,48 +214,26 @@ export function performRecalculation(prev: AppData): AppData {
       } else if (t.previousDues !== undefined && tenantBalances.get(t.id) === undefined) {
         openingBalance = t.previousDues;
       }
-      
-      const baseRent = t.manualOverrides?.baseRent !== undefined ? t.manualOverrides.baseRent : t.rent;
-      
-      const elecUnits = Math.max(0, t.currElecReading - t.prevElecReading);
-      const defaultElecCharges = elecUnits * (prop.electricRate || 0);
-      const electricityCharges = t.manualOverrides?.electricityCharges !== undefined ? t.manualOverrides.electricityCharges : defaultElecCharges;
-      
-      const waterUnits = Math.max(0, t.currWaterReading - t.prevWaterReading);
-      const defaultWaterCharges = waterUnits * (prop.waterRate || 0);
-      const waterCharges = t.manualOverrides?.waterCharges !== undefined ? t.manualOverrides.waterCharges : defaultWaterCharges;
-      
-      const defaultOtherFees = (t.expenses || []).reduce((acc: number, exp: any) => acc + exp.amount, 0);
-      const otherFees = t.manualOverrides?.otherFees !== undefined ? t.manualOverrides.otherFees : defaultOtherFees;
-      
-      const currentCharges = baseRent + electricityCharges + waterCharges + otherFees;
-      
-      let totalDue = openingBalance + currentCharges;
-      if (t.manualOverrides?.totalDue !== undefined) {
-        totalDue = t.manualOverrides.totalDue;
-      }
 
-      let paid = t.paidAmount || 0;
-      if (t.manualOverrides?.paidAmount !== undefined) {
-        paid = t.manualOverrides.paidAmount;
-      }
+      const tenantForBilling: Tenant = {
+        ...t,
+        previousDues: openingBalance,
+        manualOverrides: t.manualOverrides
+          ? { ...t.manualOverrides, openingBalance }
+          : undefined
+      };
+      const billing = getTenantBillingDetails(tenantForBilling, prop);
 
-      let isPaid = t.isPaid;
-      if (t.manualOverrides?.isPaid !== undefined) {
-        isPaid = t.manualOverrides.isPaid;
-      } else {
-        isPaid = paid >= totalDue;
+      if (!isBillPreview) {
+        tenantBalances.set(t.id, billing.remaining);
       }
-      
-      const remaining = isPaid && (totalDue - paid > 0) ? 0 : (totalDue - paid);
-      tenantBalances.set(t.id, remaining);
 
       return { 
         ...t, 
         openingBalance, 
         previousDues: openingBalance,
-        paidAmount: paid,
-        isPaid
+        paidAmount: billing.paidAmount,
+        isPaid: billing.isPaid
       };
     });
 
@@ -488,7 +463,7 @@ export function useStorage() {
     // 3. Register mobile and browser flush listeners
     const handleImmediateFlush = () => {
       if (latestDataRef.current && isHydratedRef.current) {
-        persistEverywhere(latestDataRef.current);
+        persistEverywhere(latestDataRef.current, false, true);
       }
     };
 
@@ -697,6 +672,7 @@ export function useStorage() {
       waterCharges: number;
       otherFees: number;
       openingBalance: number;
+      advanceAmount?: number;
       totalDue: number;
     }
   ) => {
@@ -705,13 +681,20 @@ export function useStorage() {
     if (!currentTenant) return null;
 
     const prop = current.properties.find(p => p.id === currentTenant.propertyId);
+    const preservedAdvance = calculations.advanceAmount !== undefined
+      ? calculations.advanceAmount
+      : (currentTenant.manualOverrides?.advanceAmount !== undefined
+          ? currentTenant.manualOverrides.advanceAmount
+          : (currentTenant.advancePayment || 0));
 
     const updatedTenant: Tenant = {
       ...currentTenant,
       currElecReading: finalElec,
       currWaterReading: finalWater,
       previousDues: calculations.openingBalance,
-      isPaid: false,
+      advancePayment: currentTenant.advancePayment ?? preservedAdvance,
+      payments: [],
+      isPaid: calculations.totalDue <= 0,
       paidAmount: 0,
       manualOverrides: {
         baseRent: calculations.baseRent,
@@ -719,9 +702,12 @@ export function useStorage() {
         waterCharges: calculations.waterCharges,
         otherFees: calculations.otherFees,
         openingBalance: calculations.openingBalance,
+        ...(currentTenant.manualOverrides?.advanceAmount !== undefined || calculations.advanceAmount !== undefined
+          ? { advanceAmount: preservedAdvance }
+          : {}),
         totalDue: calculations.totalDue,
         paidAmount: 0,
-        isPaid: false
+        isPaid: calculations.totalDue <= 0
       },
       updatedAt: Date.now()
     };
@@ -750,12 +736,23 @@ export function useStorage() {
       createdAt: Date.now()
     };
 
-    const filteredHistory = current.history.filter(h => {
-      if (h.month !== period) return true;
-      if (h.id.includes(tenantId)) return false;
-      if (Array.isArray(h.snapshot?.tenants) && h.snapshot.tenants.some(st => st.id === tenantId)) return false;
-      return true;
-    });
+    const filteredHistory = current.history
+      .map(h => {
+        if (h.month !== period) return h;
+        if (String(h.id || '').startsWith(`bill_${tenantId}_`)) return null;
+        if (Array.isArray(h.snapshot?.tenants) && h.snapshot.tenants.some(st => st.id === tenantId)) {
+          if (h.snapshot.tenants.length <= 1) return null;
+          return {
+            ...h,
+            snapshot: {
+              ...h.snapshot,
+              tenants: h.snapshot.tenants.filter(st => st.id !== tenantId)
+            }
+          };
+        }
+        return h;
+      })
+      .filter((h): h is BillHistoryEntry => h !== null);
 
     const next: AppData = {
       ...current,
@@ -799,10 +796,9 @@ export function useStorage() {
   }, [commitData]);
 
   const setDirectData = useCallback((action: React.SetStateAction<AppData>) => {
-    setData(prev => {
-      const next = typeof action === 'function' ? (action as (p: AppData) => AppData)(prev) : action;
-      return commitData(next);
-    });
+    const prev = latestDataRef.current;
+    const next = typeof action === 'function' ? (action as (p: AppData) => AppData)(prev) : action;
+    commitData(next);
   }, [commitData]);
 
   return useMemo(() => ({

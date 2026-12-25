@@ -32,9 +32,51 @@ initLocalPrivateFolder();
 // Receipts subfolder mapping
 const RECEIPT_CACHE_DIR = path.join(LOCAL_APP_DIR, 'receipts');
 
+function sanitizeId(rawId: unknown, fallback = 'item'): string {
+  const cleaned = String(rawId || fallback).replace(/[^a-zA-Z0-9_-]/g, '_');
+  return /^_+$/.test(cleaned) || !cleaned ? fallback : cleaned;
+}
+
+function sanitizeHeaderFilename(rawName: unknown, fallback = 'download.bin'): string {
+  const cleaned = String(rawName || fallback)
+    .replace(/[\r\n"\\/]/g, '_')
+    .trim();
+  return cleaned || fallback;
+}
+
+function resolveSafePath(baseDir: string, ...segments: string[]): string {
+  const baseResolved = path.resolve(baseDir);
+  const targetResolved = path.resolve(baseResolved, ...segments);
+  if (targetResolved !== baseResolved && !targetResolved.startsWith(baseResolved + path.sep)) {
+    throw new Error('Access denied: path outside storage directory');
+  }
+  return targetResolved;
+}
+
+async function syncSubdirJsonFiles<T extends { id?: string }>(subdirName: string, items: T[]) {
+  const dirPath = resolveSafePath(LOCAL_APP_DIR, subdirName);
+  const activeFiles = new Set<string>();
+  for (const item of items) {
+    if (item && item.id) {
+      const safeFile = `${sanitizeId(item.id)}.json`;
+      activeFiles.add(safeFile);
+      await fs.promises.writeFile(
+        resolveSafePath(dirPath, safeFile),
+        JSON.stringify(item, null, 2)
+      );
+    }
+  }
+  const existingFiles = await fs.promises.readdir(dirPath);
+  for (const file of existingFiles) {
+    if (file.endsWith('.json') && !activeFiles.has(file)) {
+      await fs.promises.unlink(resolveSafePath(dirPath, file)).catch(() => {});
+    }
+  }
+}
+
 function getReceiptCacheKey(tenantId: string, month?: string): string {
-  const cleanMonth = (month || 'CURRENT_CYCLE').replace(/[^a-zA-Z0-9_-]/g, '_');
-  const cleanId = (tenantId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const cleanMonth = sanitizeId(month || 'CURRENT_CYCLE', 'CURRENT_CYCLE');
+  const cleanId = sanitizeId(tenantId || 'default', 'default');
   return `${cleanId}_${cleanMonth}.png`;
 }
 
@@ -113,38 +155,15 @@ app.post('/api/local-storage/save', async (req, res) => {
     await fs.promises.writeFile(tmpFilePath, JSON.stringify(data, null, 2));
     await fs.promises.rename(tmpFilePath, dbFilePath);
 
-    // 2. Write itemized files into subfolders for fast indexing & memory-efficient reads
+    // 2. Write itemized files into subfolders and prune removed items so deleted records never resurrect
     if (Array.isArray(data.tenants)) {
-      for (const t of data.tenants) {
-        if (t.id) {
-          await fs.promises.writeFile(
-            path.join(LOCAL_APP_DIR, 'tenants', `${t.id}.json`),
-            JSON.stringify(t, null, 2)
-          );
-        }
-      }
+      await syncSubdirJsonFiles('tenants', data.tenants);
     }
-
     if (Array.isArray(data.properties)) {
-      for (const p of data.properties) {
-        if (p.id) {
-          await fs.promises.writeFile(
-            path.join(LOCAL_APP_DIR, 'properties', `${p.id}.json`),
-            JSON.stringify(p, null, 2)
-          );
-        }
-      }
+      await syncSubdirJsonFiles('properties', data.properties);
     }
-
     if (Array.isArray(data.history)) {
-      for (const h of data.history) {
-        if (h.id) {
-          await fs.promises.writeFile(
-            path.join(LOCAL_APP_DIR, 'payments', `${h.id}.json`),
-            JSON.stringify(h, null, 2)
-          );
-        }
-      }
+      await syncSubdirJsonFiles('payments', data.history);
     }
 
     return res.json({ success: true, savedAt: now, timestamp: data._timestamp });
@@ -285,10 +304,10 @@ app.post('/api/receipts/cache', async (req, res) => {
       return res.status(400).json({ error: 'Missing tenantId or base64Image' });
     }
     const filename = getReceiptCacheKey(tenantId, month);
-    const filePath = path.join(RECEIPT_CACHE_DIR, filename);
+    const filePath = resolveSafePath(RECEIPT_CACHE_DIR, filename);
 
     // Remove base64 data header if present
-    const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, '');
+    const base64Data = String(base64Image).replace(/^data:image\/\w+;base64,/, '');
     const buffer = Buffer.from(base64Data, 'base64');
 
     await fs.promises.writeFile(filePath, buffer);
@@ -311,7 +330,7 @@ app.post('/api/receipts/check-cache', (req, res) => {
 
     for (const tid of tenantIds) {
       const filename = getReceiptCacheKey(tid, month);
-      const filePath = path.join(RECEIPT_CACHE_DIR, filename);
+      const filePath = resolveSafePath(RECEIPT_CACHE_DIR, filename);
       if (fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
         cachedTenantIds.push(tid);
       } else {
@@ -331,14 +350,15 @@ app.get('/api/receipts/:tenantId/download', (req, res) => {
   try {
     const { tenantId } = req.params;
     const { month, filename } = req.query;
-    const cacheKey = getReceiptCacheKey(tenantId, month as string);
-    const filePath = path.join(RECEIPT_CACHE_DIR, cacheKey);
+    const cacheKey = getReceiptCacheKey(tenantId, typeof month === 'string' ? month : undefined);
+    const filePath = resolveSafePath(RECEIPT_CACHE_DIR, cacheKey);
 
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ error: 'Receipt not cached yet' });
     }
 
-    const downloadName = (filename as string) || `receipt_${tenantId}.png`;
+    const rawName = typeof filename === 'string' ? filename : `receipt_${sanitizeId(tenantId)}.png`;
+    const downloadName = sanitizeHeaderFilename(rawName, `receipt_${sanitizeId(tenantId)}.png`);
 
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`);
@@ -366,12 +386,12 @@ app.post('/api/receipts/zip', (req, res) => {
     let count = 0;
     for (const t of targets) {
       const cacheKey = getReceiptCacheKey(t.id, month);
-      const filePath = path.join(RECEIPT_CACHE_DIR, cacheKey);
+      const filePath = resolveSafePath(RECEIPT_CACHE_DIR, cacheKey);
 
       if (fs.existsSync(filePath)) {
         const fileBuffer = fs.readFileSync(filePath);
-        const cleanName = (t.name || 'Tenant').replace(/\s+/g, '_');
-        const invNum = t.invoiceNum || t.id.slice(-5);
+        const cleanName = sanitizeId(String(t.name || 'Tenant').replace(/\s+/g, '_'), 'Tenant');
+        const invNum = sanitizeId(t.invoiceNum || String(t.id || '').slice(-5), '00000');
         const fileNameInZip = `${cleanName}-${dateStr}-${invNum}.png`;
         folder?.file(fileNameInZip, fileBuffer);
         count++;

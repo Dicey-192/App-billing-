@@ -153,11 +153,13 @@ export function verifyPreviousBillingCycle(
       continue;
     }
 
-    // 3. Check historical opening balance continuity if prior history exists
+    // 3. Check historical opening balance continuity if prior rollover history exists
     if (history && history.length > 0) {
-      const propertyHistory = history.filter(h => h.propertyId === t.propertyId);
+      const propertyHistory = history.filter(
+        h => h.propertyId === t.propertyId && !String(h.id || '').startsWith('bill_')
+      );
       if (propertyHistory.length > 0) {
-        const lastEntry = propertyHistory[0]; // newest snapshot
+        const lastEntry = propertyHistory[0]; // newest finalized rollover snapshot
         const histTenant = lastEntry.snapshot.tenants.find((ht: any) => ht.id === t.id);
         if (histTenant && t.manualOverrides?.openingBalance === undefined) {
           const histProp = lastEntry.snapshot.property;

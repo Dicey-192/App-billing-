@@ -24,7 +24,7 @@ interface SettingsViewProps {
   data: any;
   restoreData: (newData: any) => Promise<boolean>;
   quotaUsage: any;
-  cleanOldHistory: () => void;
+  cleanOldHistory: (monthsToKeep?: number) => void;
   dataStats: any;
   recalculateBalances: () => void;
   auditLogs: any[];
@@ -42,7 +42,7 @@ interface SettingsViewProps {
   handleGoogleSignIn: () => void;
   handleGoogleLogout: () => void;
   handleBackupToDrive: () => void;
-  handleRestoreFromDrive: (fileId: string) => void;
+  handleRestoreFromDrive: (fileId: string, filename?: string) => void;
   fetchDriveBackups: () => void;
   showToast: (msg: string, type?: any) => void;
   calendarSystem: 'AD' | 'BS';
@@ -641,7 +641,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                   {googleUser ? (
                     <div className="flex items-center gap-2">
-                      <span className="text-[9px] bg-green-500/10 border border-green-500/20 px-2 py-1 rounded text-green-400 font-bold uppercase">
+                      <span className="text-[9px] bg-white/10 border border-white/20 px-2 py-1 rounded text-white font-bold uppercase">
                         {isSimulatedCloud ? 'SIMULATED:' : 'CONNECTED:'} {googleUser.email}
                       </span>
                       <button
@@ -758,16 +758,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {/* Private App Folder Storage Card */}
-              <div className="p-5 bg-[#181818] border border-emerald-500/20 rounded-2xl space-y-4">
+              <div className="p-5 bg-[#181818] border border-white/20 rounded-2xl space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      <ShieldCheck className="w-4 h-4 text-white" />
                       <h4 className="font-bold text-xs text-white uppercase tracking-wide">Private App Storage Folder</h4>
-                      <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono text-[9px] font-bold rounded">100% LOCAL & PRIVATE</span>
+                      <span className="px-2 py-0.5 bg-white/10 border border-white/20 text-white font-mono text-[9px] font-bold rounded">100% LOCAL & PRIVATE</span>
                     </div>
                     <p className="text-[10px] text-[#A3A3A3] mt-1 leading-relaxed">
-                      All data (tenants, properties, readings, payments, receipt PNGs) is locked inside your private local storage folder (<code className="text-emerald-300 font-mono">.rentflo_data/</code>). Data never leaves your device.
+                      All data (tenants, properties, readings, payments, receipt PNGs) is locked inside your private local storage folder (<code className="text-white font-mono">.rentflo_data/</code>). Data never leaves your device.
                     </p>
                   </div>
                 </div>
@@ -794,7 +794,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   onClick={handleExportLocalFolder}
                   disabled={isExportingFolder}
-                  className="w-full py-2.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 font-mono font-black text-[10px] tracking-widest uppercase rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 bg-white/10 hover:bg-white/20 border border-white/30 text-white font-mono font-black text-[10px] tracking-widest uppercase rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <Folder className="w-4 h-4" />
                   {isExportingFolder ? 'Packaging Storage Folder...' : 'Export Entire Private Folder (.zip)'}
@@ -809,13 +809,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {/* Primary Fresh Backup Button as requested */}
-                <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-3">
+                <div className="p-4 bg-white/10 border border-white/30 rounded-xl space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">Recommended Fresh Backup</span>
-                      <span className="text-[10px] text-emerald-300/80 font-mono block mt-0.5">Rentflo_Backup_21Sep2026_Fresh.json</span>
+                      <span className="text-xs font-bold text-white uppercase tracking-wider block">Recommended Fresh Backup</span>
+                      <span className="text-[10px] text-white/80 font-mono block mt-0.5">Rentflo_Backup_21Sep2026_Fresh.json</span>
                     </div>
-                    <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-bold uppercase rounded">
+                    <span className="px-2 py-0.5 bg-white/20 text-white text-[9px] font-mono font-bold uppercase rounded">
                       {data.tenants?.length || 0} Tenants • {data.history?.length || 0} Bills
                     </span>
                   </div>
@@ -823,7 +823,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                     <button
                       onClick={() => handleExportJSON('Rentflo_Backup_21Sep2026_Fresh.json')}
-                      className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[10px] tracking-wider uppercase rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/20"
+                      className="w-full py-2.5 bg-white hover:bg-neutral-200 text-slate-950 font-black text-[10px] tracking-wider uppercase rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-white/20"
                     >
                       <Download className="w-4 h-4 stroke-[2.5]" />
                       Download Fresh Backup (.json)
@@ -833,7 +833,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={() => handleTestBackup()}
                       className="w-full py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono font-bold text-[10px] tracking-wider uppercase rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      <ShieldCheck className="w-4 h-4 text-white" />
                       Test Current Ledger Integrity
                     </button>
                   </div>
@@ -843,11 +843,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {testValidationResult.status !== 'idle' && (
                   <div className={`p-3 rounded-xl border text-xs ${
                     testValidationResult.status === 'valid'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      ? 'bg-white/10 border-white/30 text-white'
                       : 'bg-red-500/10 border-red-500/30 text-red-300'
                   }`}>
                     <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[10px]">
-                      {testValidationResult.status === 'valid' ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-red-400" />}
+                      {testValidationResult.status === 'valid' ? <CheckCircle2 className="w-4 h-4 text-white" /> : <AlertCircle className="w-4 h-4 text-red-400" />}
                       {testValidationResult.message}
                     </div>
                     {testValidationResult.details && (
@@ -1025,7 +1025,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {/* About Block */}
               <div className="p-4 bg-[#181818] rounded-2xl border border-[#2C2C2E] text-center flex items-center justify-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <CheckCircle2 className="w-4 h-4 text-white" />
                 <span className="text-xs font-mono text-white font-bold">Rentflo SaaS Engine Secure Base v2.4.2</span>
               </div>
             </div>

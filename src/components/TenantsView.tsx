@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Property, Tenant, PaymentRecord } from '../types';
-import { formatCurrency, getTenantBillingDetails, cn } from '../lib/utils';
+import { formatCurrency, getTenantBillingDetails, generateId, cn } from '../lib/utils';
 import { 
   Plus, Search, Filter, Download, MoreVertical, Trash2, Edit2, 
   AlertCircle, FileText, CheckCircle2, List, Home, History, 
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { EditTenantDetailsModal, EditTenantContractModal } from './Modals';
+import { getNextNepaliMonth, getCurrentCycleMonth } from './GuidedBillingFlow';
 
 interface TenantsViewProps {
   tenants: Tenant[];
@@ -94,8 +95,10 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   viewingTenantId: controlledViewingTenantId,
   setViewingTenantId: controlledSetViewingTenantId,
   onBack,
+  calendarSystem,
   rolloverPrompt,
-  setRolloverPrompt
+  setRolloverPrompt,
+  pushToUndo
 }) => {
   const [focusedTenantId, setFocusedTenantId] = useState<string | null>(null);
   const [internalViewingTenantId, setInternalViewingTenantId] = useState<string | null>(null);
@@ -109,10 +112,119 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   };
   const [showEditDetailsModal, setShowEditDetailsModal] = useState(false);
   const [showEditContractModal, setShowEditContractModal] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const [quickFilter, setQuickFilter] = useState<'all' | 'overdue' | 'paid' | 'high_arrears' | 'this_cycle'>('all');
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<'all' | 'overdue' | 'paid' | 'high_arrears'>('all');
+  const [settleConfirm, setSettleConfirm] = useState<{
+    open: boolean;
+    items: { tenant: Tenant; property?: Property; remaining: number; paidAmount: number }[];
+    totalAmount: number;
+  }>({ open: false, items: [], totalAmount: 0 });
+
+  const requestFullSettlement = (targetTenants: Tenant[]) => {
+    const items = targetTenants
+      .map(t => {
+        const prop = properties.find(p => p.id === t.propertyId);
+        const b = prop ? getTenantBillingDetails(t, prop) : null;
+        const outstanding = b
+          ? (b.outstanding || b.totalDue)
+          : (t.manualOverrides?.totalDue !== undefined ? t.manualOverrides.totalDue : t.rent);
+        const paidAmount = b
+          ? b.paidAmount
+          : (t.manualOverrides?.paidAmount !== undefined ? t.manualOverrides.paidAmount : (t.paidAmount || 0));
+        const remaining = Math.max(0, outstanding - paidAmount);
+        return { tenant: t, property: prop, remaining, paidAmount };
+      })
+      .filter(item => item.remaining > 0);
+
+    if (items.length === 0) {
+      if (showToast) showToast('All selected tenants are already settled.', 'info');
+      return;
+    }
+
+    const totalAmount = items.reduce((sum, item) => sum + item.remaining, 0);
+    setSettleConfirm({ open: true, items, totalAmount });
+  };
+
+  const executeFullSettlement = () => {
+    if (!settleConfirm.open || settleConfirm.items.length === 0) return;
+
+    const now = Date.now();
+    const updates: { id: string; updates: Partial<Tenant> }[] = [];
+
+    if (pushToUndo) pushToUndo();
+
+    settleConfirm.items.forEach(({ tenant: t, remaining, paidAmount }) => {
+      const existingPayments = Array.isArray(t.payments) ? [...t.payments] : [];
+      const priorSum = existingPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+      // Reconcile any legacy paidAmount without matching payment records so verification passes cleanly
+      if (paidAmount > priorSum + 0.01) {
+        existingPayments.push({
+          id: generateId(),
+          amount: Math.round((paidAmount - priorSum) * 100) / 100,
+          date: now,
+          note: 'Prior Payment Sync',
+          remainingBalance: remaining
+        });
+      }
+
+      const settledAmount = Math.round(remaining * 100) / 100;
+      const nextPaid = Math.round((paidAmount + settledAmount) * 100) / 100;
+
+      existingPayments.push({
+        id: generateId(),
+        amount: settledAmount,
+        date: now,
+        note: 'Full Settlement',
+        remainingBalance: 0
+      });
+
+      const tenantUpdates: Partial<Tenant> = {
+        payments: existingPayments,
+        paidAmount: nextPaid,
+        isPaid: true
+      };
+
+      if (t.manualOverrides) {
+        tenantUpdates.manualOverrides = {
+          ...t.manualOverrides,
+          paidAmount: nextPaid,
+          isPaid: true
+        };
+      }
+
+      updates.push({ id: t.id, updates: tenantUpdates });
+
+      if (addAuditLog) {
+        addAuditLog(
+          t.id,
+          t.name,
+          activeMonth || 'Current',
+          'Full Settlement',
+          formatCurrency(remaining),
+          formatCurrency(0)
+        );
+      }
+    });
+
+    if (updateTenants) {
+      updateTenants(updates);
+    } else {
+      updates.forEach(u => updateTenant(u.id, u.updates));
+    }
+
+    const settledCount = updates.length;
+    const settledTotal = settleConfirm.totalAmount;
+
+    setSettleConfirm({ open: false, items: [], totalAmount: 0 });
+    setSelectedTenantIds(new Set());
+
+    if (showToast) {
+      showToast(
+        `${settledCount} tenant${settledCount === 1 ? '' : 's'} settled for ${formatCurrency(settledTotal)}`,
+        'success'
+      );
+    }
+  };
 
   // Export CSV Handler
   const handleExportCSV = () => {
@@ -175,7 +287,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
       const row = [
         prop?.name || "N/A",
         t.name,
-        t.phone || "",
+        t.whatsappNumber || (t as any).phone || "",
         t.roomNumber,
         b.baseRent,
         t.prevElecReading,
@@ -233,14 +345,6 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
     setSelectedTenantIds(next);
   };
 
-  const toggleAll = () => {
-    if (selectedTenantIds.size === filteredTenants.length) {
-      setSelectedTenantIds(new Set());
-    } else {
-      setSelectedTenantIds(new Set(filteredTenants.map(t => t.id)));
-    }
-  };
-
   // Quick chips count computation
   const quickChipCounts = useMemo(() => {
     let overdueCount = 0;
@@ -262,17 +366,15 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
       all: tenants.length,
       overdue: overdueCount,
       paid: paidCount,
-      highArrears: highArrearsCount,
-      thisCycle: tenants.length
+      highArrears: highArrearsCount
     };
   }, [tenants, properties]);
 
-  const quickChips: { id: 'all' | 'overdue' | 'paid' | 'high_arrears' | 'this_cycle'; label: string; count: number }[] = [
+  const quickChips: { id: 'all' | 'overdue' | 'paid' | 'high_arrears'; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: quickChipCounts.all },
     { id: 'overdue', label: 'Overdue', count: quickChipCounts.overdue },
     { id: 'paid', label: 'Paid', count: quickChipCounts.paid },
     { id: 'high_arrears', label: 'High Arrears', count: quickChipCounts.highArrears },
-    { id: 'this_cycle', label: 'This Cycle', count: quickChipCounts.thisCycle },
   ];
 
   // Filter & Search computation
@@ -307,13 +409,24 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
         matchesQuick = !isOverdue;
       } else if (quickFilter === 'high_arrears') {
         matchesQuick = isHighArrears;
-      } else if (quickFilter === 'this_cycle') {
-        matchesQuick = true;
       }
 
       return matchSearch && matchProperty && matchesStatus && matchesQuick;
     });
   }, [tenants, properties, searchQuery, selectedPropertyId, statusFilter, quickFilter]);
+
+  const allVisibleSelected = useMemo(
+    () => filteredTenants.length > 0 && filteredTenants.every(t => selectedTenantIds.has(t.id)),
+    [filteredTenants, selectedTenantIds]
+  );
+
+  const toggleAll = () => {
+    if (allVisibleSelected) {
+      setSelectedTenantIds(new Set());
+    } else {
+      setSelectedTenantIds(new Set(filteredTenants.map(t => t.id)));
+    }
+  };
 
   // Active viewing tenant calculations
   const viewingTenant = useMemo(() => {
@@ -393,7 +506,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               <span className={cn(
                 "px-4 py-1.5 rounded-2xl text-xs font-black uppercase tracking-widest border",
                 viewingBilling.outstandingBalance <= 0
-                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                  ? "bg-white/15 border-white/30 text-white"
                   : viewingBilling.paidAmount > 0
                   ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
                   : "bg-rose-500/10 border-rose-500/20 text-rose-400"
@@ -409,7 +522,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               <p className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest">Active Outstanding Balance</p>
               <h3 className={cn(
                 "text-3xl font-black font-mono tracking-tight",
-                viewingBilling.outstandingBalance <= 0 ? "text-emerald-400" : "text-rose-400"
+                viewingBilling.outstandingBalance <= 0 ? "text-white" : "text-rose-400"
               )}>
                 {formatCurrency(viewingBilling.outstandingBalance)}
               </h3>
@@ -424,7 +537,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
 
             <div className="space-y-1">
               <p className="text-[10px] font-mono uppercase text-[#A3A3A3] tracking-widest">Total Amount Paid</p>
-              <h3 className="text-2xl font-black font-mono text-emerald-400 tracking-tight">
+              <h3 className="text-2xl font-black font-mono text-white tracking-tight">
                 {formatCurrency(viewingBilling.paidAmount)}
               </h3>
             </div>
@@ -444,7 +557,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               onClick={() => shareViaWhatsApp(viewingTenant)}
               className="py-3 px-4 bg-[#181818] hover:bg-white/10 border border-white/10 text-white font-black text-xs tracking-wider uppercase rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              <MessageCircle className="w-4 h-4 text-green-400" />
+              <MessageCircle className="w-4 h-4 text-white" />
               Send Bill (WhatsApp)
             </button>
 
@@ -521,9 +634,9 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               )}
 
               {viewingBilling.advance > 0 && (
-                <div className="flex justify-between items-center text-xs p-3 bg-emerald-500/10 rounded-xl border border-emerald-500/20 font-bold">
-                  <span className="text-emerald-400">Advance / Prepaid Amount (Deducted)</span>
-                  <span className="font-mono text-emerald-400">-{formatCurrency(viewingBilling.advance)}</span>
+                <div className="flex justify-between items-center text-xs p-3 bg-white/10 rounded-xl border border-white/25 font-bold">
+                  <span className="text-white">Advance / Prepaid Amount (Deducted)</span>
+                  <span className="font-mono text-white">-{formatCurrency(viewingBilling.advance)}</span>
                 </div>
               )}
 
@@ -532,11 +645,11 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                   <span className="text-white uppercase">Total Period Billing</span>
                   <span className="font-mono text-white text-sm">{formatCurrency(viewingBilling.totalDue)}</span>
                 </div>
-                <div className="flex justify-between items-center text-xs font-black text-emerald-400">
+                <div className="flex justify-between items-center text-xs font-black text-white">
                   <span className="uppercase">Total Amount Paid</span>
                   <span className="font-mono text-sm">{formatCurrency(viewingBilling.paidAmount)}</span>
                 </div>
-                <div className={cn("flex justify-between items-center text-xs font-black pt-2 border-t border-white/5", viewingBilling.outstandingBalance <= 0 ? "text-emerald-400" : "text-rose-400")}>
+                <div className={cn("flex justify-between items-center text-xs font-black pt-2 border-t border-white/5", viewingBilling.outstandingBalance <= 0 ? "text-white" : "text-rose-400")}>
                   <span className="uppercase">Remaining Outstanding Balance</span>
                   <span className="font-mono text-base">{formatCurrency(viewingBilling.outstandingBalance)}</span>
                 </div>
@@ -595,9 +708,9 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                   viewingTenant.payments.map((pm: PaymentRecord) => (
                     <div key={pm.id} className="p-3 bg-[#181818] rounded-xl border border-white/5 flex justify-between items-center text-xs">
                       <span className="flex items-center gap-1.5 text-white font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Settled Payment
+                        <CheckCircle2 className="w-3.5 h-3.5 text-white" /> Settled Payment
                       </span>
-                      <span className="font-mono text-emerald-400 font-bold">{formatCurrency(pm.amount)}</span>
+                      <span className="font-mono text-white font-bold">{formatCurrency(pm.amount)}</span>
                     </div>
                   ))
                 ) : (
@@ -664,394 +777,311 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   }
 
   return (
-    <div className="space-y-6 text-left max-w-6xl mx-auto pb-36 sm:pb-40">
-      {/* 1. Clean Header */}
-      <div className="flex items-center justify-between gap-4 pb-3 border-b border-white/5">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Tenants Ledger</h1>
-        </div>
-
-        {/* Right: Single Notification Bell only */}
-        <div className="relative">
-          <button
-            onClick={() => setShowNotifications(!showNotifications)}
-            className="w-10 h-10 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-[#A3A3A3] hover:text-white flex items-center justify-center transition-all cursor-pointer relative"
-            title="Alerts & Notifications"
-            aria-label="Alerts & Notifications"
-          >
-            <Bell className="w-4 h-4" />
-            {quickChipCounts.overdue > 0 && (
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-            )}
-          </button>
-
-          {/* Notifications dropdown popover */}
-          <AnimatePresence>
-            {showNotifications && (
-              <motion.div
-                initial={{ opacity: 0, y: -5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                className="absolute right-0 top-12 w-72 bg-[#181818] border border-white/10 rounded-2xl p-4 shadow-2xl z-30 space-y-3 text-left"
-              >
-                <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                  <span className="text-xs font-black uppercase text-white tracking-wider">Ledger Alerts</span>
-                  <button 
-                    onClick={() => setShowNotifications(false)}
-                    className="text-[#A3A3A3] hover:text-white p-0.5"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="space-y-2 text-xs">
-                  {quickChipCounts.overdue > 0 ? (
-                    <div className="p-2.5 bg-red-500/10 border border-red-500/20 rounded-xl text-red-300">
-                      <p className="font-bold flex items-center gap-1.5">
-                        <AlertCircle className="w-3.5 h-3.5 text-red-400" />
-                        {quickChipCounts.overdue} Overdue Accounts
-                      </p>
-                      <p className="text-[10px] text-red-300/80 mt-1">
-                        Tenants with outstanding dues in cycle {activeMonth || 'active'}.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-300">
-                      <p className="font-bold flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        All Accounts Settled
-                      </p>
-                      <p className="text-[10px] text-emerald-300/80 mt-1">
-                        Zero overdue balances recorded for this cycle.
-                      </p>
-                    </div>
-                  )}
-                  <div className="text-[10px] text-[#A3A3A3] pt-1">
-                    Active Cycle: <span className="font-mono text-white font-bold">{activeMonth || 'Current'}</span>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </div>
-
-      {/* 2. Action Toolbar (single horizontal row: 38px filled primary + 38px square outline icon buttons) */}
+    <div className="space-y-3.5 text-left pb-8">
+      {/* Search & Compact Secondary Controls (no duplicate page title or notification bell) */}
       <div className="flex items-center gap-2">
-        {/* Bulk Meter Readings (primary filled button, 38px height) */}
+        <div className="relative flex-1">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A1A1AA]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search tenant name or room number..."
+            className="w-full h-10 bg-[#161618] border border-[#2C2C2E] focus:border-white/30 rounded-xl pl-10 pr-9 text-xs font-sans text-white placeholder-[#A1A1AA] focus:outline-none transition-colors"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white p-1 cursor-pointer"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
         <button
-          onClick={() => onNavigateToBulkReadings ? onNavigateToBulkReadings() : setBulkTableModal({ open: true })}
-          className="h-[38px] flex-1 px-3.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] truncate"
-          title="Bulk Meter Readings"
+          onClick={() => setTenantModal({ open: true, propertyId: selectedPropertyId !== 'all' ? selectedPropertyId : properties[0]?.id })}
+          className="h-10 w-10 bg-[#161618] hover:bg-white/10 border border-[#2C2C2E] text-white rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          title="Add Tenant"
+          aria-label="Add Tenant"
         >
-          <SlidersHorizontal className="w-4 h-4 shrink-0" />
-          <span className="truncate">Bulk Meter Readings</span>
+          <Plus className="w-4 h-4" />
         </button>
 
-        {/* Export CSV (secondary 38px square outline icon button) */}
-        <button
-          onClick={handleExportCSV}
-          className="w-[38px] h-[38px] bg-[#181818] hover:bg-white/10 border border-[#2C2C2E] text-[#A1A1AA] hover:text-white rounded-xl transition-all flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.98]"
-          title="Export CSV"
-          aria-label="Export CSV"
-        >
-          <Download className="w-4 h-4" />
-        </button>
-
-        {/* Roll Over to Next Month (secondary 38px square outline icon button) */}
         <button
           onClick={() => {
             if (setRolloverPrompt) {
-              setRolloverPrompt({ open: true, month: activeMonth });
+              const effectiveSys: 'AD' | 'BS' = calendarSystem === 'BS' || activeMonth?.startsWith('BS-') ? 'BS' : 'AD';
+              const nextCycle = activeMonth ? getNextNepaliMonth(activeMonth) : getCurrentCycleMonth(effectiveSys);
+              setRolloverPrompt({ open: true, month: nextCycle });
             } else if (onNavigateToBulkReadings) {
               onNavigateToBulkReadings();
             } else if (setBulkTableModal) {
               setBulkTableModal({ open: true });
             }
           }}
-          className="w-[38px] h-[38px] bg-[#181818] hover:bg-white/10 border border-[#2C2C2E] text-amber-400 hover:text-amber-300 rounded-xl transition-all flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.98]"
-          title="Roll Over to Next Month"
-          aria-label="Roll Over to Next Month"
+          className="h-10 w-10 bg-[#161618] hover:bg-white/10 border border-[#2C2C2E] text-amber-400 hover:text-amber-300 rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          title="Roll Over Billing Month"
+          aria-label="Roll Over Billing Month"
         >
           <RotateCw className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 3. Search Bar: 40px height positioned immediately below toolbar */}
-      <div className="relative w-full">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A1A1AA]" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search tenant name or room number…"
-          className="w-full h-10 bg-[#111111] border border-[#2C2C2E] focus:border-white/30 rounded-xl pl-10 pr-9 text-xs font-sans text-white placeholder-[#A1A1AA] focus:outline-none transition-colors"
-        />
-        {searchQuery && (
-          <button
-            onClick={() => setSearchQuery('')}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white p-0.5 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
+      {/* Filter Pills + Optional Property Filter + Pinned Minimal Select All */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar min-w-0 flex-1">
+          {quickChips.map((chip) => {
+            const isActive = quickFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                onClick={() => setQuickFilter(chip.id)}
+                className={cn(
+                  "h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 border",
+                  isActive
+                    ? "bg-white text-slate-950 border-white font-semibold"
+                    : "bg-[#161618] border-[#2C2C2E] text-[#A1A1AA] hover:text-white hover:border-white/20"
+                )}
+              >
+                <span>{chip.label}</span>
+                <span className={cn("font-mono text-[11px] tabular-nums", isActive ? "text-slate-700" : "text-[#71717A]")}>
+                  {chip.count}
+                </span>
+              </button>
+            );
+          })}
 
-      {/* 4. Quick Filter Chips (32px height, 12px horizontal padding, high contrast) */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-        {quickChips.map((chip) => {
-          const isActive = quickFilter === chip.id;
-          return (
-            <button
-              key={chip.id}
-              onClick={() => setQuickFilter(chip.id)}
-              className={cn(
-                "h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 border",
-                isActive
-                  ? "bg-white text-slate-950 border-white shadow-sm font-bold"
-                  : "bg-[#181818] border-[#2C2C2E] text-[#A1A1AA] hover:text-white hover:border-white/20"
-              )}
-            >
-              <span>{chip.label}</span>
-              <span className={cn(
-                "px-1.5 py-0.2 rounded-full text-[10px] font-mono",
-                isActive ? "bg-slate-900/15 text-slate-950 font-bold" : "bg-white/5 text-[#A1A1AA]"
-              )}>
-                {chip.count}
-              </span>
-            </button>
-          );
-        })}
-
-        {properties.length > 1 && (
-          <div className="relative shrink-0">
+          {properties.length > 1 && (
             <select
               value={selectedPropertyId}
               onChange={(e) => setSelectedPropertyId(e.target.value)}
-              className="h-8 px-3 rounded-full text-xs font-semibold bg-[#181818] border border-[#2C2C2E] text-[#A1A1AA] hover:text-white hover:border-white/20 focus:outline-none cursor-pointer appearance-none pr-7"
+              className="h-8 px-2.5 rounded-lg text-xs font-medium bg-[#161618] border border-[#2C2C2E] text-[#E4E4E7] hover:border-white/20 focus:outline-none cursor-pointer shrink-0"
             >
               <option value="all">All Properties</option>
               {properties.map(p => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
-            <ChevronRight className="w-3.5 h-3.5 text-[#A1A1AA] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none rotate-90" />
-          </div>
-        )}
-      </div>
-
-      {/* 5. Select & Cycle Info */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between px-1 text-xs">
-          {/* Left: Checkbox + “Select All Current (X)” */}
-          <button
-            onClick={toggleAll}
-            className="text-[#A3A3A3] hover:text-white font-bold uppercase tracking-wider text-xs flex items-center gap-2.5 cursor-pointer select-none"
-          >
-            <div className={cn(
-              "w-4 h-4 rounded border flex items-center justify-center transition-colors",
-              selectedTenantIds.size === filteredTenants.length && filteredTenants.length > 0
-                ? "bg-white border-white text-slate-950"
-                : "border-white/20 bg-[#181818]"
-            )}>
-              {selectedTenantIds.size === filteredTenants.length && filteredTenants.length > 0 && (
-                <Check className="w-3 h-3 stroke-[3]" />
-              )}
-            </div>
-            <span>Select All Current ({filteredTenants.length})</span>
-          </button>
-
-          {/* Right: Current Cycle badge (e.g. BS-2083-07) */}
-          <div className="px-3.5 py-1.5 bg-white/5 border border-white/10 rounded-xl font-mono text-xs font-bold text-slate-300 flex items-center gap-1.5 shadow-sm">
-            <Calendar className="w-3.5 h-3.5 text-amber-400" />
-            <span>{activeMonth || 'BS-2083-07'}</span>
-          </div>
+          )}
         </div>
 
-        {/* Contextual batch bar when multiple tenants selected */}
-        {selectedTenantIds.size > 0 && (
-          <div className="p-3 bg-[#181818] border border-white/10 rounded-2xl flex flex-wrap items-center justify-between gap-3 animate-fade-in">
-            <span className="text-xs font-mono font-black text-white">
-              {selectedTenantIds.size} TENANT{selectedTenantIds.size > 1 ? 'S' : ''} SELECTED
+        {filteredTenants.length > 0 && (
+          <button
+            type="button"
+            onClick={toggleAll}
+            className={cn(
+              "h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 transition-colors",
+              allVisibleSelected
+                ? "bg-white/15 border-white/40 text-white hover:bg-white/25"
+                : "bg-[#161618] border-[#2C2C2E] text-[#E4E4E7] hover:border-white/20 hover:text-white"
+            )}
+          >
+            <span className={cn(
+              "w-3.5 h-3.5 rounded border flex items-center justify-center transition-colors",
+              allVisibleSelected
+                ? "bg-white border-white text-[#050505]"
+                : "border-white/30 bg-[#111113]"
+            )}>
+              {allVisibleSelected && (
+                <Check className="w-2.5 h-2.5 stroke-[3]" />
+              )}
             </span>
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                onClick={handleBulkWhatsApp}
-                disabled={isBulkSending}
-                className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-3 h-3" />
-                WhatsApp
-              </button>
-              {handleBulkDownload && (
-                <button
-                  onClick={handleBulkDownload}
-                  className="px-3 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 rounded-xl text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3 h-3" />
-                  PNG Receipts
-                </button>
-              )}
-              {printAllReceipts && (
-                <button
-                  onClick={printAllReceipts}
-                  className="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5 cursor-pointer"
-                >
-                  <FileText className="w-3 h-3" />
-                  Print
-                </button>
-              )}
-              <button
-                onClick={handleExportCSV}
-                className="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3 h-3" />
-                CSV
-              </button>
-            </div>
-          </div>
+            <span>{allVisibleSelected ? 'Deselect All' : 'Select All'}</span>
+          </button>
         )}
       </div>
 
-      {/* 6. Tenant Cards (main content) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+      {/* Contextual Batch Action Bar — appears ONLY after user selects tenants */}
+      {selectedTenantIds.size > 0 && (
+        <div className="px-3 py-2 bg-[#1C1C20] border border-white/30 rounded-xl flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-white tabular-nums">
+              {selectedTenantIds.size} selected
+            </span>
+            <button
+              onClick={() => setSelectedTenantIds(new Set())}
+              className="text-xs text-[#A1A1AA] hover:text-white cursor-pointer"
+              aria-label="Clear selection"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                const targets = filteredTenants.filter(t => selectedTenantIds.has(t.id));
+                requestFullSettlement(targets);
+              }}
+              className="h-8 px-2.5 bg-white hover:bg-neutral-200 text-[#050505] rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Full Settlement</span>
+            </button>
+            <button
+              onClick={handleBulkWhatsApp}
+              disabled={isBulkSending}
+              className="h-8 px-2.5 bg-white/15 hover:bg-white/25 border border-white/35 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3 h-3" />
+              <span>WhatsApp</span>
+            </button>
+            {handleBulkDownload && (
+              <button
+                onClick={handleBulkDownload}
+                className="h-8 px-2.5 bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 rounded-lg text-xs font-medium text-blue-300 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                <span>PNG Receipts</span>
+              </button>
+            )}
+            {printAllReceipts && (
+              <button
+                onClick={printAllReceipts}
+                className="h-8 px-2.5 bg-white/5 hover:bg-white/10 border border-[#2C2C2E] rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileText className="w-3 h-3" />
+                <span>Print</span>
+              </button>
+            )}
+            <button
+              onClick={handleExportCSV}
+              className="h-8 px-2.5 bg-white/5 hover:bg-white/10 border border-[#2C2C2E] rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3 h-3" />
+              <span>CSV</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Single-Column Compact Tenant List */}
+      <div className="bg-[#161618] rounded-xl border border-[#2C2C2E] overflow-hidden">
         {filteredTenants.length === 0 ? (
-          <div className="col-span-full p-12 bg-[#111111] border border-dashed border-white/5 rounded-3xl text-center space-y-3">
-            <Users className="w-10 h-10 text-[#A3A3A3] mx-auto opacity-30" />
-            <h4 className="text-sm font-bold text-white">No tenants matching criteria</h4>
-            <p className="text-[10px] text-[#A3A3A3] uppercase tracking-wider">Try refining your search keyword or selecting a different quick filter chip</p>
+          <div className="p-10 text-center space-y-2">
+            <Users className="w-8 h-8 text-[#A1A1AA] mx-auto opacity-30" />
+            <p className="text-sm font-medium text-white">No tenants match your filters</p>
+            <p className="text-xs text-[#A1A1AA]">Try a different search or filter tab.</p>
           </div>
         ) : (
-          filteredTenants.map((t) => {
-            const isSelected = selectedTenantIds.has(t.id);
-            const prop = properties.find(p => p.id === t.propertyId);
-            const b = prop ? getTenantBillingDetails(t, prop) : null;
-            
-            // Order 3: Outstanding includes arrears + current bill - previous advances
-            const outstanding = b 
-              ? (b.outstanding || b.totalDue) 
-              : (t.manualOverrides?.totalDue !== undefined ? t.manualOverrides.totalDue : t.rent);
-            
-            const paidAmount = b 
-              ? b.paidAmount 
-              : (t.manualOverrides?.paidAmount !== undefined ? t.manualOverrides.paidAmount : (t.paidAmount || 0));
-            
-            // Order 1 & Locked formula: Remaining = Outstanding – Paid
-            const remaining = Math.max(0, outstanding - paidAmount);
-            
-            const isPaid = remaining <= 0;
-            const isPartial = !isPaid && paidAmount > 0;
-            const isOverdue = !isPaid && paidAmount === 0;
-            const isHighArrears = !isPaid && (remaining >= 5000 || (t.rent > 0 && remaining > t.rent));
-            const initials = t.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
+          <div className="divide-y divide-[#2C2C2E]">
+            {filteredTenants.map((t) => {
+              const isSelected = selectedTenantIds.has(t.id);
+              const prop = properties.find(p => p.id === t.propertyId);
+              const b = prop ? getTenantBillingDetails(t, prop) : null;
 
-            // Progress bar calculations
-            const progressPercent = outstanding > 0 ? Math.min(100, Math.max(0, Math.round((paidAmount / outstanding) * 100))) : (isPaid ? 100 : 0);
+              // Locked billing formula: Remaining = Outstanding - Paid
+              const outstanding = b
+                ? (b.outstanding || b.totalDue)
+                : (t.manualOverrides?.totalDue !== undefined ? t.manualOverrides.totalDue : t.rent);
+              const paidAmount = b
+                ? b.paidAmount
+                : (t.manualOverrides?.paidAmount !== undefined ? t.manualOverrides.paidAmount : (t.paidAmount || 0));
+              const remaining = Math.max(0, outstanding - paidAmount);
 
-            return (
-              <div
-                key={t.id}
-                onClick={() => updateViewingTenantId(t.id)}
-                className={cn(
-                  "p-4 sm:p-5 rounded-2xl border border-l-4 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3 group relative bg-[#111111] hover:bg-[#151515]",
-                  isPaid 
-                    ? "border-l-emerald-500" 
-                    : isHighArrears 
-                    ? "border-l-red-500" 
-                    : isPartial 
-                    ? "border-l-amber-500" 
-                    : "border-l-red-500",
-                  isSelected ? "border-white/30 bg-[#161616]" : "border-[#2C2C2E] hover:border-white/20"
-                )}
-              >
-                {/* Top details block */}
-                <div className="flex items-start justify-between gap-3">
-                  {/* Left side: Avatar circle + Tenant Name (16px Bold) + Room number */}
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-full bg-gradient-to-br from-white/10 to-white/5 border border-white/10 text-white font-bold text-sm uppercase flex items-center justify-center shrink-0 shadow-inner">
-                      {initials}
-                    </div>
+              const isPaid = remaining <= 0;
+              const isPartial = !isPaid && paidAmount > 0;
+              const isHighArrears = !isPaid && (remaining >= 5000 || (t.rent > 0 && remaining > t.rent));
+              const initials = t.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
+              const refLabel = t.whatsappNumber || (t as any).phone || prop?.name || '';
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {/* Tenant Name: 16px Bold */}
-                        <h4 className="font-bold text-base text-white tracking-tight truncate">
-                          {t.name}
-                        </h4>
-                        {/* Status badge: rounded tag, High Arrears has #3F1212 fill and #EF4444 text */}
-                        <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border shrink-0",
-                          isPaid 
-                            ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
-                            : isHighArrears
-                            ? "bg-[#3F1212] border-[#EF4444]/30 text-[#EF4444]"
-                            : isPartial
-                            ? "bg-amber-500/10 border-amber-500/25 text-amber-400"
-                            : "bg-[#3F1212] border-[#EF4444]/30 text-[#EF4444]"
-                        )}>
-                          {isPaid ? "Paid" : isHighArrears ? "High Arrears" : isPartial ? "Partial" : "Overdue"}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#9CA3AF] truncate mt-0.5">
-                        Room #{t.roomNumber} • {prop?.name || 'Main Property'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Right side: 18px Bold Remaining amount + 12px Regular off-white (#9CA3AF) Remaining label */}
-                  <div className="text-right shrink-0">
-                    <span className="text-xs text-[#9CA3AF] font-medium block">
-                      Remaining
-                    </span>
-                    <span className={cn(
-                      "text-lg font-bold font-mono tracking-tight",
-                      remaining <= 0
-                        ? "text-emerald-400"
-                        : "text-red-500"
-                    )}>
-                      {formatCurrency(remaining)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Thin progress bar under the name showing paid vs remaining */}
-                <div className="w-full space-y-1">
-                  <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-all duration-300",
-                        isPaid ? "bg-emerald-400" : progressPercent > 0 ? "bg-amber-400" : "bg-red-500"
-                      )}
-                      style={{ width: `${isPaid ? 100 : progressPercent}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between items-center text-xs font-mono text-[#9CA3AF]">
-                    <span>Paid: {formatCurrency(paidAmount)}</span>
-                    <span className={cn(
-                      "font-bold",
-                      remaining === 0 ? "text-emerald-400" : isPartial ? "text-amber-400" : "text-rose-400"
-                    )}>
-                      Remaining: {formatCurrency(remaining)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Bottom of card: 36x36px circular icon buttons with explicit touch boundaries */}
-                <div className="pt-2.5 border-t border-[#2C2C2E] flex items-center justify-between gap-2">
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => updateViewingTenantId(t.id)}
+                  className={cn(
+                    "px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer hover:bg-white/[0.03]",
+                    isSelected && "bg-white/[0.05]"
+                  )}
+                >
+                  {/* Selection Checkbox */}
                   <button
+                    type="button"
                     onClick={(e) => toggleSelection(t.id, e)}
-                    className="flex items-center gap-1.5 text-xs text-[#9CA3AF] hover:text-white cursor-pointer"
+                    className="p-1 -m-1 shrink-0 cursor-pointer"
+                    aria-label={`Select ${t.name}`}
                   >
                     <div className={cn(
                       "w-4 h-4 rounded border flex items-center justify-center transition-colors",
-                      isSelected ? "bg-white border-white text-slate-950" : "border-white/20 bg-[#181818]"
+                      isSelected ? "bg-white border-white text-slate-950" : "border-white/25 bg-[#111113]"
                     )}>
                       {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                     </div>
-                    <span className="hidden sm:inline font-medium">Select</span>
                   </button>
 
-                  <div className="flex items-center gap-2">
-                    {/* Statement / Download Receipt: 36x36px circular button */}
+                  {/* Compact Initials Avatar */}
+                  <div className="w-9 h-9 rounded-full bg-white/8 text-white font-semibold text-xs uppercase flex items-center justify-center shrink-0">
+                    {initials}
+                  </div>
+
+                  {/* Name + Room/Ref + Subtle Status Indicator */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={cn(
+                          "w-1.5 h-1.5 rounded-full shrink-0",
+                          isPaid
+                            ? "bg-white"
+                            : isPartial
+                              ? "bg-amber-400"
+                              : "bg-rose-500"
+                        )}
+                        aria-hidden="true"
+                      />
+                      <h4 className="font-semibold text-sm text-white truncate">
+                        {t.name}
+                      </h4>
+                    </div>
+                    <p className="text-xs text-[#A1A1AA] truncate mt-0.5">
+                      Rm {t.roomNumber}
+                      {refLabel ? ` · ${refLabel}` : ''}
+                      {' · '}
+                      <span className={cn(
+                        isPaid
+                          ? "text-white"
+                          : isHighArrears
+                            ? "text-rose-400"
+                            : isPartial
+                              ? "text-amber-400"
+                              : "text-rose-400"
+                      )}>
+                        {isPaid ? 'PAID' : isHighArrears ? 'High arrears' : isPartial ? 'Partial' : 'Overdue'}
+                      </span>
+                    </p>
+                  </div>
+
+                  {/* Remaining Balance shown ONCE (+ Paid only if Paid > 0) */}
+                  <div className="text-right shrink-0">
+                    <span className={cn(
+                      "text-sm sm:text-base font-bold font-mono tabular-nums block leading-tight",
+                      remaining <= 0 ? "text-white" : "text-red-500"
+                    )}>
+                      {formatCurrency(remaining)}
+                    </span>
+                    {paidAmount > 0 && (
+                      <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] block leading-tight mt-0.5">
+                        Paid {formatCurrency(paidAmount)}
+                      </span>
+                    )}
+                    {!isPaid && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          requestFullSettlement([t]);
+                        }}
+                        className="mt-1 px-2 py-0.5 bg-white/15 hover:bg-white/25 border border-white/35 rounded-md text-[10px] font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+                        title={`Full Settlement for ${t.name}`}
+                      >
+                        Full Settlement
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Compact Row Actions */}
+                  <div className="flex items-center gap-0.5 shrink-0">
                     {downloadReceipt && (
                       <button
                         onClick={(e) => {
@@ -1059,9 +1089,9 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                           downloadReceipt(t);
                         }}
                         disabled={processingId === t.id}
-                        className="w-9 h-9 rounded-full bg-[#181818] hover:bg-white/10 border border-[#2C2C2E] text-zinc-300 hover:text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
-                        title="Download Statement Receipt"
-                        aria-label="Download Statement Receipt"
+                        className="w-8 h-8 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                        title="Download Receipt"
+                        aria-label="Download Receipt"
                       >
                         {processingId === t.id ? (
                           <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
@@ -1071,112 +1101,99 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                       </button>
                     )}
 
-                    {/* Chat / WhatsApp Reminder: 36x36px circular button */}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         shareViaWhatsApp(t);
                       }}
-                      className="w-9 h-9 rounded-full bg-[#181818] hover:bg-white/10 border border-[#2C2C2E] text-zinc-300 hover:text-emerald-400 flex items-center justify-center transition-all cursor-pointer"
-                      title="Chat / WhatsApp Reminder"
-                      aria-label="Chat / WhatsApp Reminder"
+                      className="w-8 h-8 rounded-lg hover:bg-white/15 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                      title="WhatsApp Reminder"
+                      aria-label="WhatsApp Reminder"
                     >
                       <MessageCircle className="w-4 h-4" />
                     </button>
 
-                    {/* Dossier Profile View: 36x36px circular button */}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         updateViewingTenantId(t.id);
                       }}
-                      className="w-9 h-9 rounded-full bg-[#181818] hover:bg-white/10 border border-[#2C2C2E] text-zinc-300 hover:text-white flex items-center justify-center transition-all cursor-pointer"
-                      title="View Tenant Dossier"
-                      aria-label="View Tenant Dossier"
+                      className="w-7 h-8 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                      title="Open Tenant"
+                      aria-label="Open Tenant"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {/* 7. Bottom Section – Compact Horizontal Banner with 1px border and inline CTA */}
-      <div className="bg-[#111111] p-4 rounded-2xl border border-[#2C2C2E] flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="w-10 h-10 rounded-xl bg-white/5 border border-[#2C2C2E] flex items-center justify-center text-white shrink-0">
-            <Archive className="w-5 h-5 text-amber-400" />
-          </div>
-          <div>
-            <h4 className="font-semibold text-sm text-white">All-in-One Receipt Backup</h4>
-            <p className="text-xs text-[#9CA3AF] mt-0.5">Zip archive of high-res rent receipts for all tenants</p>
-          </div>
-        </div>
-
-        <button
-          onClick={handleBulkDownload}
-          disabled={!handleBulkDownload}
-          className="w-full sm:w-auto px-4 h-10 bg-white hover:bg-neutral-100 text-slate-950 font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50 active:scale-[0.99]"
-        >
-          <Download className="w-4 h-4 stroke-[2.5]" />
+      {/* Compact Bottom Button for All-in-One Receipt Backup */}
+      <button
+        onClick={handleBulkDownload}
+        disabled={!handleBulkDownload}
+        className="w-full h-11 px-4 bg-[#161618] hover:bg-white/[0.06] border border-[#2C2C2E] text-white text-xs font-semibold rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
+      >
+        <span className="flex items-center gap-2 text-[#E4E4E7] truncate">
+          <Archive className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="truncate">All-in-One Receipt Backup</span>
+        </span>
+        <span className="flex items-center gap-1.5 text-white font-bold uppercase tracking-wide text-[11px] shrink-0">
+          <Download className="w-3.5 h-3.5" />
           <span>Download All</span>
-        </button>
-      </div>
+        </span>
+      </button>
 
-      {/* Support / Documentation Modal */}
+      {/* Single Confirmation Modal for Full Settlement */}
       <AnimatePresence>
-        {showSupportModal && (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <motion.div 
+        {settleConfirm.open && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+            <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-[#181818] border border-white/10 rounded-3xl max-w-md w-full p-6 space-y-5 text-left shadow-2xl"
+              className="w-full max-w-sm bg-[#161618] border border-white/30 rounded-2xl p-5 shadow-2xl space-y-4"
             >
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <HelpCircle className="w-5 h-5 text-blue-400" />
-                  <h3 className="text-sm font-black text-white uppercase tracking-wider">Tenants Ledger Guide</h3>
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 text-white flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
                 </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-white">Full Settlement</h3>
+                  <p className="text-sm text-[#A1A1AA] mt-1 leading-relaxed">
+                    Settle full balances for{' '}
+                    <span className="text-white font-semibold">
+                      {settleConfirm.items.length} tenant{settleConfirm.items.length === 1 ? '' : 's'}
+                    </span>{' '}
+                    totaling{' '}
+                    <span className="text-white font-mono font-bold">
+                      {formatCurrency(settleConfirm.totalAmount)}
+                    </span>
+                    ?
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
-                  onClick={() => setShowSupportModal(false)}
-                  className="text-[#A3A3A3] hover:text-white p-1 cursor-pointer"
+                  type="button"
+                  onClick={() => setSettleConfirm({ open: false, items: [], totalAmount: 0 })}
+                  className="h-9 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-[#2C2C2E] text-xs font-semibold text-white cursor-pointer transition-colors"
                 >
-                  <X className="w-4 h-4" />
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={executeFullSettlement}
+                  className="h-9 px-4 rounded-xl bg-white hover:bg-neutral-200 text-[#050505] text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Confirm
                 </button>
               </div>
-
-              <div className="space-y-3 text-xs text-[#A3A3A3] leading-relaxed">
-                <div className="p-3 bg-white/5 rounded-xl space-y-1">
-                  <span className="font-bold text-white uppercase text-[10px] tracking-wider block">Bulk Meter Readings</span>
-                  <p>Record electricity and water meter units in bulk. Consumption calculations automatically balance tenant dues and itemized statements.</p>
-                </div>
-
-                <div className="p-3 bg-white/5 rounded-xl space-y-1">
-                  <span className="font-bold text-white uppercase text-[10px] tracking-wider block">Tenant Deposits & Payments</span>
-                  <p>Collect cash settlements, advances, or security deposits directly from any individual tenant card or the main Payments tab.</p>
-                </div>
-
-                <div className="p-3 bg-white/5 rounded-xl space-y-1">
-                  <span className="font-bold text-white uppercase text-[10px] tracking-wider block">Roll Over to Next Month</span>
-                  <p>Forwards ending meter readings as starting baselines for the next cycle and carries forward unpaid arrears safely.</p>
-                </div>
-
-                <div className="p-3 bg-white/5 rounded-xl space-y-1">
-                  <span className="font-bold text-white uppercase text-[10px] tracking-wider block">All-in-One Receipt Backup</span>
-                  <p>Generates crisp PNG receipts for every active tenant and downloads them zipped together in one click.</p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setShowSupportModal(false)}
-                className="w-full py-3 bg-white text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer min-h-[44px]"
-              >
-                Close Guide
-              </button>
             </motion.div>
           </div>
         )}

@@ -347,7 +347,7 @@ const preCacheReceipts = async (tenantsList: any[], monthName: string) => {
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
-import { PropertyModal, TenantModal, BatchReadingModal, HistoryDetailModal, BulkTableModal, PaymentModal, TenantProfileModal, BillingVerificationModal } from './components/Modals';
+import { PropertyModal, TenantModal, BatchReadingModal, HistoryDetailModal, BulkTableModal, PaymentModal, TenantProfileModal, BillingVerificationModal, RolloverPromptModal } from './components/Modals';
 
 export default function App() {
   // Step-by-step backward redirection & history stack tracking
@@ -552,7 +552,9 @@ export default function App() {
 
       let truePreviousDues = t.previousDues;
       if (history && history.length > 0) {
-        const propertyHistory = history.filter(h => h.propertyId === t.propertyId);
+        const propertyHistory = history.filter(
+          h => h.propertyId === t.propertyId && !String(h.id || '').startsWith('bill_')
+        );
         if (propertyHistory.length > 0) {
           const lastEntry = propertyHistory[0];
           const histTenant = lastEntry.snapshot.tenants.find((ht: any) => ht.id === t.id);
@@ -563,7 +565,15 @@ export default function App() {
         }
       }
 
-      const newTotalDue = billing.baseRent + billing.electricityCharges + billing.waterCharges + billing.otherFees + truePreviousDues;
+      const newTotalDue = Math.max(
+        0,
+        billing.baseRent +
+          billing.electricityCharges +
+          billing.waterCharges +
+          billing.otherFees +
+          truePreviousDues -
+          billing.advance
+      );
       const isFullyPaid = truePaid >= newTotalDue;
 
       let runningPaid = 0;
@@ -642,7 +652,7 @@ export default function App() {
 
       if (expectedPaid > 0 && domPaidAmount < expectedPaid) {
         console.error(`[Receipt Validation Error] Payment mismatch for ${liveTenant.name}: expected payment ₹${expectedPaid}, but statement element showed ₹${domPaidAmount}. Blocking download.`);
-        alert(`Statement generation blocked: Payment verification mismatch for ${liveTenant.name}. Expected ₹${expectedPaid.toLocaleString('en-IN')}, found ₹${domPaidAmount.toLocaleString('en-IN')}.`);
+        showToast(`Statement blocked: Payment mismatch for ${liveTenant.name}.`);
         return;
       }
 
@@ -660,7 +670,7 @@ export default function App() {
       saveAs(blob, filename);
     } catch (e) {
       console.error("Download failed for tenant:", liveTenant.name, e);
-      alert(`Failed to generate receipt for ${liveTenant.name}. Check console for details.`);
+      showToast(`Failed to generate receipt for ${liveTenant.name}.`);
     } finally {
       setProcessingId(null);
     }
@@ -682,7 +692,7 @@ export default function App() {
       : tenants;
     
     if (targets.length === 0) {
-      alert("No receipts found to print.");
+      showToast("No receipts found to print.");
       return;
     }
 
@@ -697,7 +707,7 @@ export default function App() {
 
     const iframeDoc = iframe.contentWindow || iframe.contentDocument;
     if (!iframeDoc) {
-      alert("Failed to build printing frame.");
+      showToast("Failed to build printing frame.");
       return;
     }
 
@@ -820,7 +830,7 @@ export default function App() {
         : tenants;
 
       if (targets.length === 0) {
-        alert("No receipts found to download.");
+        showToast("No receipts found to download.");
         return;
       }
 
@@ -883,7 +893,7 @@ export default function App() {
       saveAs(zipBlob, `Rentflo_Receipts_${dateStr}.zip`);
     } catch (e) {
       console.error("Bulk download failed", e);
-      alert("Bulk download failed. Check console for details.");
+      showToast("Bulk download failed.");
     } finally {
       setBulkProcessing(false);
       setBulkProgressMsg('');
@@ -1142,8 +1152,12 @@ export default function App() {
     try {
       const remoteData = await downloadBackupFromDrive(googleToken, fileId);
       if (remoteData && (remoteData.properties || remoteData.tenants || remoteData.activeMonth)) {
-        restoreData(remoteData);
-        showToast('System data restored from Google Drive!');
+        const ok = await restoreData(remoteData);
+        if (ok) {
+          showToast('System data restored from Google Drive!');
+        } else {
+          showToast('Failed to apply backup data.');
+        }
       } else {
         throw new Error('Retrieved backup JSON is invalid or incomplete.');
       }
@@ -1155,7 +1169,7 @@ export default function App() {
         setCachedAccessToken(null);
         showToast('Google Drive session expired. Please connect again.');
       } else {
-        alert(`Restore failed: ${err.message || err}`);
+        showToast(`Restore failed: ${err.message || err}`);
       }
     } finally {
       setIsDriveRestoring(false);
@@ -1210,45 +1224,60 @@ export default function App() {
     }
     const oldProps = oldState.properties || [];
     const newProps = newState.properties || [];
+    const propFields: (keyof Property)[] = ['name', 'address', 'electricRate', 'waterRate', 'defaultExpenses'];
     newProps.forEach(np => {
       const op = oldProps.find(p => p.id === np.id);
       if (op) {
-        if (op.name !== np.name) diffs.push({ path: `properties[${np.id}].name`, oldVal: op.name, newVal: np.name, timestamp });
-        if (op.address !== np.address) diffs.push({ path: `properties[${np.id}].address`, oldVal: op.address, newVal: np.address, timestamp });
-        if (op.electricRate !== np.electricRate) diffs.push({ path: `properties[${np.id}].electricRate`, oldVal: op.electricRate, newVal: np.electricRate, timestamp });
-        if (op.waterRate !== np.waterRate) diffs.push({ path: `properties[${np.id}].waterRate`, oldVal: op.waterRate, newVal: np.waterRate, timestamp });
+        propFields.forEach(field => {
+          if (JSON.stringify(op[field]) !== JSON.stringify(np[field])) {
+            diffs.push({
+              path: `properties[${np.id}].${String(field)}`,
+              oldVal: structuredClone(op[field]),
+              newVal: structuredClone(np[field]),
+              timestamp
+            });
+          }
+        });
       }
     });
     const oldTenants = oldState.tenants || [];
     const newTenants = newState.tenants || [];
+    const tenantFields: (keyof Tenant)[] = [
+      'name', 'roomNumber', 'rent', 'whatsappNumber',
+      'currElecReading', 'currWaterReading', 'prevElecReading', 'prevWaterReading',
+      'paidAmount', 'isPaid', 'previousDues', 'advancePayment',
+      'payments', 'expenses', 'manualOverrides'
+    ];
     newTenants.forEach(nt => {
       const ot = oldTenants.find(t => t.id === nt.id);
       if (ot) {
-        if (ot.name !== nt.name) diffs.push({ path: `tenants[${nt.id}].name`, oldVal: ot.name, newVal: nt.name, timestamp });
-        if (ot.currElecReading !== nt.currElecReading) diffs.push({ path: `tenants[${nt.id}].currElecReading`, oldVal: ot.currElecReading, newVal: nt.currElecReading, timestamp });
-        if (ot.currWaterReading !== nt.currWaterReading) diffs.push({ path: `tenants[${nt.id}].currWaterReading`, oldVal: ot.currWaterReading, newVal: nt.currWaterReading, timestamp });
-        if (ot.prevElecReading !== nt.prevElecReading) diffs.push({ path: `tenants[${nt.id}].prevElecReading`, oldVal: ot.prevElecReading, newVal: nt.prevElecReading, timestamp });
-        if (ot.prevWaterReading !== nt.prevWaterReading) diffs.push({ path: `tenants[${nt.id}].prevWaterReading`, oldVal: ot.prevWaterReading, newVal: nt.prevWaterReading, timestamp });
-        if (ot.paidAmount !== nt.paidAmount) diffs.push({ path: `tenants[${nt.id}].paidAmount`, oldVal: ot.paidAmount, newVal: nt.paidAmount, timestamp });
-        if (ot.isPaid !== nt.isPaid) diffs.push({ path: `tenants[${nt.id}].isPaid`, oldVal: ot.isPaid, newVal: nt.isPaid, timestamp });
-        if (ot.previousDues !== nt.previousDues) diffs.push({ path: `tenants[${nt.id}].previousDues`, oldVal: ot.previousDues, newVal: nt.previousDues, timestamp });
+        tenantFields.forEach(field => {
+          if (JSON.stringify(ot[field]) !== JSON.stringify(nt[field])) {
+            diffs.push({
+              path: `tenants[${nt.id}].${String(field)}`,
+              oldVal: structuredClone(ot[field]),
+              newVal: structuredClone(nt[field]),
+              timestamp
+            });
+          }
+        });
       }
     });
     if (oldState.tenants?.length !== newState.tenants?.length) {
-      diffs.push({ path: 'tenants', oldVal: oldState.tenants, newVal: newState.tenants, timestamp });
+      diffs.push({ path: 'tenants', oldVal: structuredClone(oldState.tenants), newVal: structuredClone(newState.tenants), timestamp });
     }
     if (oldState.properties?.length !== newState.properties?.length) {
-      diffs.push({ path: 'properties', oldVal: oldState.properties, newVal: newState.properties, timestamp });
+      diffs.push({ path: 'properties', oldVal: structuredClone(oldState.properties), newVal: structuredClone(newState.properties), timestamp });
     }
     if (oldState.history?.length !== newState.history?.length) {
-      diffs.push({ path: 'history', oldVal: oldState.history, newVal: newState.history, timestamp });
+      diffs.push({ path: 'history', oldVal: structuredClone(oldState.history), newVal: structuredClone(newState.history), timestamp });
     }
     return diffs;
   }
 
   function applyDiff(state: AppData, diff: StateDiff, reverse: boolean): AppData {
     const next = structuredClone(state);
-    const valueToApply = reverse ? diff.oldVal : diff.newVal;
+    const valueToApply = structuredClone(reverse ? diff.oldVal : diff.newVal);
     if (diff.path === 'tenants' || diff.path === 'properties' || diff.path === 'history' || diff.path === 'activeMonth') {
       (next as any)[diff.path] = valueToApply;
     } else {
@@ -1339,13 +1368,12 @@ export default function App() {
       const prop = properties.find((p: any) => p.id === t.propertyId);
       if (!prop) return;
       const detail = getTenantBillingDetails(t, prop);
-      const outstanding = detail.totalDue - (t.paidAmount || 0);
 
-      if (!t.isPaid && outstanding > 0) {
+      if (!detail.isPaid && detail.remaining > 0) {
         allPaid = false;
         alerts.push({
           id: `overdue-${t.id}`,
-          text: `Overdue: ${t.name} — NPR ${outstanding.toLocaleString()}`,
+          text: `Overdue: ${t.name} — ${formatCurrency(detail.remaining)}`,
           type: 'warning'
         });
       }
@@ -1378,36 +1406,36 @@ export default function App() {
   }, [tenants, properties]);
 
   // Month detection effect - strictly sets initial active month if empty; never auto-prompts on month change
-  const currentCalendarNepaliMonth = useMemo(() => {
-    try {
-      const nd = new NepaliDate();
-      return `BS-${nd.getYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`;
-    } catch {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const currentCalendarMonth = useMemo(() => {
+    if (calendarSystem === 'BS') {
+      try {
+        const nd = new NepaliDate();
+        return `BS-${nd.getYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`;
+      } catch {
+        // fallback below
+      }
     }
-  }, []);
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }, [calendarSystem]);
 
   const isNewNepaliMonthDetected = useMemo(() => {
     if (!data.activeMonth || properties.length === 0) return false;
-    return data.activeMonth !== currentCalendarNepaliMonth;
-  }, [data.activeMonth, currentCalendarNepaliMonth, properties.length]);
+    return data.activeMonth !== currentCalendarMonth;
+  }, [data.activeMonth, currentCalendarMonth, properties.length]);
+
+  const isRolloverPending = useMemo(() => {
+    if (!isNewNepaliMonthDetected) return false;
+    return data.dismissedMonth !== currentCalendarMonth;
+  }, [isNewNepaliMonthDetected, data.dismissedMonth, currentCalendarMonth]);
 
   useEffect(() => {
     if (properties.length === 0) return;
     
     if (!data.activeMonth) {
-      let currentMonth = '';
-      if (calendarSystem === 'BS') {
-        const nd = new NepaliDate();
-        currentMonth = `BS-${nd.getYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`;
-      } else {
-        const d = new Date();
-        currentMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      }
-      setActiveMonth(currentMonth);
+      setActiveMonth(currentCalendarMonth);
     }
-  }, [data.activeMonth, properties.length, setActiveMonth, calendarSystem]);
+  }, [data.activeMonth, properties.length, setActiveMonth, currentCalendarMonth]);
 
   // ... rest of useMemo ...
   const [searchQuery, setSearchQuery] = useState('');
@@ -1416,13 +1444,15 @@ export default function App() {
 
   const filteredTenants = useMemo(() => {
     return tenants.filter(t => {
+      const prop = properties.find(p => p.id === t.propertyId);
+      const isPaid = prop ? getTenantBillingDetails(t, prop).isPaid : !!t.isPaid;
       const matchesSearch = t.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
                             t.roomNumber.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesStatus = statusFilter === 'all' || (statusFilter === 'paid' ? t.isPaid : !t.isPaid);
+      const matchesStatus = statusFilter === 'all' || (statusFilter === 'paid' ? isPaid : !isPaid);
       const matchesProperty = selectedPropertyId === 'all' || t.propertyId === selectedPropertyId;
       return matchesSearch && matchesStatus && matchesProperty;
     });
-  }, [tenants, searchQuery, statusFilter, selectedPropertyId]);
+  }, [tenants, properties, searchQuery, statusFilter, selectedPropertyId]);
 
   const activeProperty = useMemo(() => {
     if (selectedPropertyId === 'all') return properties[0];
@@ -1481,12 +1511,9 @@ export default function App() {
           return;
         }
 
-        // Determine correct month (storing strictly as locale-independent YYYY-MM)
-        let month = confirmedMonth;
-        if (!month) {
-          const d = new Date();
-          month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        }
+        // Determine target new month and archive ending cycle under endingMonth
+        const month = confirmedMonth || currentCalendarMonth;
+        const endingMonth = data.activeMonth || month;
         
         let historyEntries: any[] = [];
         let tenantUpdates: { id: string; updates: Partial<Tenant> }[] = [];
@@ -1509,11 +1536,11 @@ export default function App() {
           const propertyTenants = tenants.filter(t => t.propertyId === prop.id);
           if (propertyTenants.length === 0) continue;
 
-          // Snapshot entry
+          // Archive ending cycle snapshot
           const snapshotEntry = {
             id: crypto.randomUUID(),
             propertyId: prop.id,
-            month,
+            month: endingMonth,
             snapshot: {
               property: { id: prop.id, name: prop.name, address: prop.address, electricRate: prop.electricRate, waterRate: prop.waterRate, defaultExpenses: prop.defaultExpenses },
               tenants: propertyTenants.map(t => ({
@@ -1522,12 +1549,14 @@ export default function App() {
                 roomNumber: t.roomNumber,
                 rent: t.rent,
                 previousDues: t.previousDues,
+                advancePayment: t.advancePayment || 0,
                 prevElecReading: t.prevElecReading,
                 currElecReading: t.currElecReading,
                 prevWaterReading: t.prevWaterReading,
                 currWaterReading: t.currWaterReading,
                 isPaid: t.isPaid,
                 paidAmount: t.paidAmount || 0,
+                payments: t.payments ? [...t.payments] : [],
                 expenses: t.expenses,
                 manualOverrides: t.manualOverrides ? { ...t.manualOverrides } : undefined
               })),
@@ -1549,19 +1578,19 @@ export default function App() {
             tenantIdx++;
 
             const billing = getTenantBillingDetails(t, prop);
-            
-            // balanceForward = outstandingBalance (net dues remaining of previous outstanding + current charges - paidAmount)
-            const balanceForward = billing.outstandingBalance;
+            const balanceForward = billing.remaining;
+            const advanceForward = billing.excessAdvance;
 
             const updates = {
               prevElecReading: t.currElecReading,
               currElecReading: carryForwardUtilities ? t.currElecReading : 0,
               prevWaterReading: t.currWaterReading,
               currWaterReading: carryForwardUtilities ? t.currWaterReading : 0,
-              isPaid: balanceForward <= 0,
+              isPaid: false,
               paidAmount: 0,
               payments: [],
-              previousDues: balanceForward, // Negative represents landlord credit carry over!
+              previousDues: balanceForward,
+              advancePayment: advanceForward,
               manualOverrides: undefined,   // Clear overrides to prevent downstream corruption
               updatedAt: Date.now(),
             };
@@ -1578,7 +1607,7 @@ export default function App() {
           await AuditDB.addAuditEntry(
             'ROLLOVER',
             currentUser ? currentUser.email : 'System',
-            `Ran billing cycle rollover for period ${month}. Snapshots recorded: ${historyEntries.length}. Total tenant updates: ${tenantUpdates.length}`,
+            `Ran billing cycle rollover from ${endingMonth} to ${month}. Snapshots recorded: ${historyEntries.length}. Total tenant updates: ${tenantUpdates.length}`,
             null,
             null
           );
@@ -1638,7 +1667,7 @@ export default function App() {
     if (!prop) return;
 
     if (!tenant.whatsappNumber) {
-      alert(`No WhatsApp number found for ${tenant.name}. Please edit tenant to add it.`);
+      showToast(`No WhatsApp number found for ${tenant.name}.`);
       return;
     }
 
@@ -1808,7 +1837,7 @@ export default function App() {
       const row = [
         prop?.name || "N/A",
         t.name,
-        t.phone || "",
+        t.whatsappNumber || (t as any).phone || "",
         t.roomNumber,
         b.baseRent,
         t.prevElecReading,
@@ -1883,9 +1912,10 @@ export default function App() {
     // Navigation sections
     const sections = [
       { text: 'Analytics Dashboard', view: 'dashboard' },
-      { text: 'Tenants Ledger Ledger', view: 'tenants' },
-      { text: 'Corporate Expenses Ledger', view: 'expenses' },
-      { text: 'Administrative Hub / Settings', view: 'admin' }
+      { text: 'Tenants Ledger', view: 'tenants' },
+      { text: 'Bulk Readings & Billing', view: 'bulk-readings' },
+      { text: 'Payments Ledger', view: 'payments' },
+      { text: 'Preferences & Settings', view: 'settings' }
     ];
 
     sections.forEach(s => {
@@ -1939,19 +1969,19 @@ export default function App() {
 
   const handleFabClick = (view: ViewType) => {
     switch (view) {
-      case 'dashboard':
-        setShowPalette(true);
-        break;
-      case 'tenants':
-        setTenantModal({ open: true, propertyId: properties[0]?.id });
-        break;
       case 'payments':
         setPaymentModal({ open: true });
         break;
       case 'settings':
         setPropertyModal({ open: true });
         break;
+      case 'bulk-readings':
+        navigateTo('tenants');
+        break;
+      case 'dashboard':
+      case 'tenants':
       default:
+        navigateTo('bulk-readings');
         break;
     }
   };
@@ -2044,15 +2074,22 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <Sidebar currentView={currentView} setView={setView} onFabClick={handleFabClick} />
+      <Sidebar currentView={currentView} setView={setView} onFabClick={handleFabClick} hasOverdueAlert={smartAlerts.some(a => a.type === 'warning')} />
       
-      <main className="flex-1 flex flex-col p-4 md:p-8 pb-40 md:pb-40 max-w-7xl mx-auto w-full z-10">
-        {/* Unified Application Bar: Fixed 56px height, 1px bottom border (#2C2C2E) */}
-        <header className="h-14 w-full flex items-center justify-between px-2 sm:px-4 mb-6 border-b border-[#2C2C2E] shrink-0">
-          {/* Left: App Title ("Rentflo" or Screen Title) in 20px Bold white text */}
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold text-white tracking-tight font-sans">
-              {currentView === 'dashboard' ? 'Rentflo' : currentView === 'tenants' ? 'Tenants Ledger' : currentView === 'payments' ? 'Payments Ledger' : 'Preferences & Setup'}
+      <main className="flex-1 flex flex-col p-4 md:p-6 pb-28 md:pb-28 max-w-6xl mx-auto w-full z-10">
+        {/* Unified Application Bar */}
+        <header className="h-14 w-full flex items-center justify-between px-1 mb-4 border-b border-[#2C2C2E] shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight font-sans truncate">
+              {currentView === 'dashboard'
+                ? 'Rentflo'
+                : currentView === 'tenants'
+                  ? 'Tenants Ledger'
+                  : currentView === 'bulk-readings'
+                    ? 'Bulk Readings & Billing'
+                    : currentView === 'payments'
+                      ? 'Payments Ledger'
+                      : 'Settings'}
             </h1>
           </div>
           
@@ -2088,7 +2125,7 @@ export default function App() {
                >
                  <Bell className="w-5 h-5" />
                  {smartAlerts.length > 0 && (
-                   <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-[#0A0A0C] animate-pulse" />
+                   <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-[#0A0A0C]" />
                  )}
                </button>
                
@@ -2104,7 +2141,7 @@ export default function App() {
                      >
                        <div className="flex items-center justify-between border-b border-[#2C2C2E] pb-2">
                          <span className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">Notifications</span>
-                         <span className="text-[10px] font-mono text-emerald-400">{smartAlerts.length} active</span>
+                         <span className="text-[10px] font-mono text-white">{smartAlerts.length} active</span>
                        </div>
                        <div className="max-h-60 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                          {smartAlerts.length === 0 ? (
@@ -2130,45 +2167,13 @@ export default function App() {
           </div>
         </header>
 
-        {/* Step 0 Alert: New Month Detection */}
-        {isNewNepaliMonthDetected && currentView !== 'bulk-readings' && (
-          <div className="mb-6 bg-gradient-to-r from-amber-950/40 via-zinc-900 to-black border border-amber-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 bg-amber-500/10 text-amber-400 rounded-xl border border-amber-500/20 shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 font-mono">
-                    New Month Detected
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 font-mono">
-                    {formatMonthStr(currentCalendarNepaliMonth)}
-                  </span>
-                </div>
-                <p className="text-sm font-bold text-white font-sans">
-                  You need to Roll Over to {formatMonthStr(currentCalendarNepaliMonth)} before entering new meter readings and generating bills.
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => navigateTo('bulk-readings')}
-              className="w-full sm:w-auto px-5 py-2.5 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-lg flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <span>Start Month Rollover</span>
-              <ChevronRight className="w-4 h-4 stroke-[3]" />
-            </button>
-          </div>
-        )}
-
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.16 }}
             className="flex-1"
           >
             {currentView === 'dashboard' && (
@@ -2179,6 +2184,15 @@ export default function App() {
                 formatCurrency={formatCurrency}
                 setView={setView}
                 activeMonth={data.activeMonth || ''}
+                calendarSystem={calendarSystem}
+                onOpenQuickActions={() => setShowPalette(true)}
+                downloadSummaryCSV={downloadSummaryCSV}
+                isRolloverPending={isRolloverPending}
+                pendingRolloverMonth={currentCalendarMonth}
+                onStartRollover={() => navigateTo('bulk-readings')}
+                onDismissRollover={() => dismissRollover(currentCalendarMonth)}
+                onRemindTenant={shareViaWhatsApp}
+                onOpenTenant={(tid) => navigateTo('tenants', tid)}
               />
             )}
             {currentView === 'tenants' && (
@@ -2236,7 +2250,8 @@ export default function App() {
               <BulkReadingsView
                 tenants={tenants}
                 properties={properties}
-                activeMonth={data.activeMonth || currentCalendarNepaliMonth}
+                activeMonth={data.activeMonth || currentCalendarMonth}
+                calendarSystem={calendarSystem}
                 onMonthChange={setActiveMonth}
                 onBack={handleGoBack}
                 onNavigateToTenants={() => navigateTo('tenants')}
@@ -2320,7 +2335,7 @@ export default function App() {
         {tenants.map(t => {
           const prop = properties.find(p => p.id === t.propertyId);
           if (!prop) return null;
-          return <ReceiptTemplate key={t.id} property={prop} tenant={t} month="Current Cycle" />;
+          return <ReceiptTemplate key={t.id} property={prop} tenant={t} month={data.activeMonth || 'Current Cycle'} />;
         })}
       </div>
 
@@ -2462,6 +2477,17 @@ export default function App() {
         }}
       />
 
+      <RolloverPromptModal
+        isOpen={rolloverPrompt.open}
+        month={rolloverPrompt.month}
+        onClose={() => setRolloverPrompt({ open: false, month: '' })}
+        onConfirm={(carryForward) => {
+          const targetMonth = rolloverPrompt.month;
+          setRolloverPrompt({ open: false, month: '' });
+          handleRollover(targetMonth, carryForward);
+        }}
+      />
+
       <AnimatePresence>
         {isBulkSending && (
           <motion.div 
@@ -2471,7 +2497,7 @@ export default function App() {
             className="fixed inset-0 z-[200] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-6"
           >
              <div className="glass-panel p-8 rounded-3xl max-w-sm w-full text-center space-y-6">
-                <div className="w-16 h-16 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto text-emerald-400">
+                <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto text-white">
                    <Send className="w-8 h-8 animate-bounce" />
                 </div>
                 <div className="space-y-2">
@@ -2483,10 +2509,10 @@ export default function App() {
                    <motion.div 
                     initial={{ width: 0 }}
                     animate={{ width: `${bulkProgress}%` }}
-                    className="h-full bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)]"
+                    className="h-full bg-white shadow-[0_0_15px_rgba(255,255,255,0.5)]"
                    />
                 </div>
-                <p className="text-xs font-bold text-emerald-400 font-mono">{bulkProgress}% Complete</p>
+                <p className="text-xs font-bold text-white font-mono">{bulkProgress}% Complete</p>
              </div>
           </motion.div>
         )}
@@ -2588,34 +2614,34 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
       {/* Premium Welcome Command Banner styled like a high-end luxury tablet interface */}
       <motion.div 
         variants={item}
-        className="relative overflow-hidden p-8 rounded-3xl border border-[#D4AF37]/20 bg-gradient-to-br from-[#0B0C10] via-[#0D111A] to-[#121824] shadow-2xl"
+        className="relative overflow-hidden p-8 rounded-3xl border border-white/20 bg-gradient-to-br from-[#0B0C10] via-[#0D111A] to-[#121824] shadow-2xl"
       >
-        <div className="absolute inset-0 bg-[#D4AF37]/[0.02] backdrop-blur-3xl" />
-        <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full bg-[#D4AF37]/5 blur-[120px] pointer-events-none" />
+        <div className="absolute inset-0 bg-white/[0.02] backdrop-blur-3xl" />
+        <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full bg-white/5 blur-[120px] pointer-events-none" />
         
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#D4AF37] animate-pulse shadow-[0_0_12px_#D4AF37]" />
-              <span className="text-[10px] uppercase tracking-[0.25em] text-[#D4AF37] font-mono font-bold">RENTFLO DEPOSITORY PROTOCOL</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse shadow-[0_0_12px_#FFFFFF]" />
+              <span className="text-[10px] uppercase tracking-[0.25em] text-white font-mono font-bold">RENTFLO DEPOSITORY PROTOCOL</span>
             </div>
             <h2 className="text-2xl md:text-3xl font-light font-serif text-[#FFFBF0]">
               Welcome Back, <span className="font-semibold text-white">Chief Commander</span>
             </h2>
             <p className="text-xs text-slate-400 max-w-xl font-medium leading-relaxed">
-              System telemetry operational. Total portfolio yield optimization status is synchronized with cycle <span className="text-[#D4AF37] font-semibold">{data.activeMonth}</span>.
+              System telemetry operational. Total portfolio yield optimization status is synchronized with cycle <span className="text-white font-semibold">{data.activeMonth}</span>.
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <button 
               onClick={() => setBulkTableModal({ open: true })}
-              className="px-6 py-3 bg-gradient-to-r from-[#BF953F] to-[#FCF6BA] hover:from-[#FCF6BA] hover:to-[#BF953F] text-slate-950 font-serif font-black uppercase text-[10px] tracking-widest rounded-xl transition-all shadow-lg shadow-[#D4AF37]/15 cursor-pointer"
+              className="px-6 py-3 bg-gradient-to-r from-[#BF953F] to-[#FCF6BA] hover:from-[#FCF6BA] hover:to-[#BF953F] text-slate-950 font-serif font-black uppercase text-[10px] tracking-widest rounded-xl transition-all shadow-lg shadow-white/15 cursor-pointer"
             >
               Bulk Entry Terminal
             </button>
             <div className="px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-              <span className="text-[9px] font-bold uppercase tracking-widest text-[#D4AF37] font-mono">LIVE COGNITION ACCORD</span>
+              <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.5)]" />
+              <span className="text-[9px] font-bold uppercase tracking-widest text-white font-mono">LIVE COGNITION ACCORD</span>
             </div>
           </div>
         </div>
@@ -2631,7 +2657,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
             icon: Database,
             progressUrl: 75,
             progressColor: 'from-[#BF953F] to-[#FCF6BA]',
-            accent: 'from-[#0F1321] via-[#0D101C] to-[#080A12] border-[#D4AF37]/20 hover:border-[#D4AF37]/50',
+            accent: 'from-[#0F1321] via-[#0D101C] to-[#080A12] border-white/20 hover:border-white/50',
             heads: [
               'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=50&h=50&fit=crop',
               'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=50&h=50&fit=crop',
@@ -2641,11 +2667,11 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
           { 
             label: 'Secured Receipts', 
             value: formatCurrency(stats.totalCollected), 
-            color: 'text-emerald-400', 
+            color: 'text-white', 
             icon: CheckCircle2,
             progressUrl: collectionPercentage,
-            progressColor: 'from-emerald-500 to-teal-400',
-            accent: 'from-[#0F1321] via-[#0B1516] to-[#080A12] border-emerald-500/15 hover:border-emerald-500/40',
+            progressColor: 'from-white to-neutral-300',
+            accent: 'from-[#0F1321] via-[#0B1516] to-[#080A12] border-white/15 hover:border-white/40',
             heads: [
               'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=50&h=50&fit=crop',
               'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=50&h=50&fit=crop'
@@ -2666,7 +2692,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
           { 
             label: 'Active Occupancy', 
             value: `${occupancyRate}%`, 
-            color: 'text-[#D4AF37]', 
+            color: 'text-white', 
             icon: Users,
             progressUrl: occupancyRate,
             progressColor: 'from-blue-500 to-indigo-400',
@@ -2688,7 +2714,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
           >
             <div className="flex justify-between items-start mb-4">
               <span className="text-[9px] text-slate-500 uppercase tracking-[0.25em] font-black group-hover:text-white transition-colors font-mono">{s.label}</span>
-              <div className="p-2 bg-white/[0.02] border border-white/5 rounded-full text-[#D4AF37]">
+              <div className="p-2 bg-white/[0.02] border border-white/5 rounded-full text-white">
                 <s.icon className="w-3.5 h-3.5" />
               </div>
             </div>
@@ -2710,7 +2736,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                 <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden">
                   <div className={cn("h-full bg-gradient-to-r rounded-full transition-all duration-1000", s.progressColor)} style={{ width: `${s.progressUrl}%` }} />
                 </div>
-                <span className="text-[8px] font-mono text-[#D4AF37] font-bold">{s.progressUrl}%</span>
+                <span className="text-[8px] font-mono text-white font-bold">{s.progressUrl}%</span>
               </div>
             </div>
           </motion.div>
@@ -2726,7 +2752,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
           {/* Revenue Trend SVG Chart */}
           <motion.div 
             variants={item}
-            className="p-6 rounded-3xl border border-[#D4AF37]/15 bg-[#0B0C10]/90 backdrop-blur-md relative overflow-hidden shadow-xl"
+            className="p-6 rounded-3xl border border-white/15 bg-[#0B0C10]/90 backdrop-blur-md relative overflow-hidden shadow-xl"
           >
             <div className="flex justify-between items-center mb-6">
               <div>
@@ -2734,7 +2760,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                 <h3 className="text-lg font-serif font-bold text-white uppercase tracking-wider mt-1">Sovereign Revenue Matrix</h3>
               </div>
               <div className="flex items-center gap-2 bg-white/[0.02] border border-white/10 px-3 py-1.5 rounded-lg text-[9px] font-mono text-slate-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-white" />
                 CURRENT BI-QUARTERLY TREND
               </div>
             </div>
@@ -2745,12 +2771,12 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                 <defs>
                   {/* Glowing gold drop shadow */}
                   <filter id="gold-glow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feDropShadow dx="0" dy="8" stdDeviation="6" floodColor="#D4AF37" floodOpacity="0.25" />
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" floodColor="#FFFFFF" floodOpacity="0.25" />
                   </filter>
                   {/* Subtle vertical gradient fill */}
                   <linearGradient id="chart-gradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.12" />
-                    <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.00" />
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.12" />
+                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.00" />
                   </linearGradient>
                 </defs>
 
@@ -2777,18 +2803,18 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                 <path 
                   d="M 10 150 Q 100 130 180 90 T 350 70 T 490 35" 
                   fill="none" 
-                  stroke="#D4AF37" 
+                  stroke="#FFFFFF" 
                   strokeWidth="2.5" 
                   strokeLinecap="round"
                   filter="url(#gold-glow)"
                 />
 
                 {/* Highlight Anchor Nodes */}
-                <circle cx="10" cy="150" r="4" fill="#0B0C10" stroke="#D4AF37" strokeWidth="2" />
-                <circle cx="135" cy="113" r="4" fill="#0B0C10" stroke="#D4AF37" strokeWidth="2" />
-                <circle cx="265" cy="80" r="4" fill="#0B0C10" stroke="#D4AF37" strokeWidth="2" />
-                <circle cx="390" cy="50" r="4" fill="#0B0C10" stroke="#D4AF37" strokeWidth="2" />
-                <circle cx="490" cy="35" r="5" fill="#FFFBF0" stroke="#D4AF37" strokeWidth="3" />
+                <circle cx="10" cy="150" r="4" fill="#0B0C10" stroke="#FFFFFF" strokeWidth="2" />
+                <circle cx="135" cy="113" r="4" fill="#0B0C10" stroke="#FFFFFF" strokeWidth="2" />
+                <circle cx="265" cy="80" r="4" fill="#0B0C10" stroke="#FFFFFF" strokeWidth="2" />
+                <circle cx="390" cy="50" r="4" fill="#0B0C10" stroke="#FFFFFF" strokeWidth="2" />
+                <circle cx="490" cy="35" r="5" fill="#FFFBF0" stroke="#FFFFFF" strokeWidth="3" />
               </svg>
             </div>
 
@@ -2812,16 +2838,16 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                 <p className="text-[10px] text-slate-500 uppercase tracking-widest font-mono">REAL ESTATE PORTFOLIO</p>
                 <h3 className="text-base font-serif font-bold text-white uppercase tracking-wider mt-1">Sovereign Properties</h3>
               </div>
-              <span className="text-xs text-[#D4AF37] font-mono font-bold">{properties.length} Active Holdings</span>
+              <span className="text-xs text-white font-mono font-bold">{properties.length} Active Holdings</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {properties.slice(0, 4).map((p: any) => {
                 const count = data.tenants.filter(t => t.propertyId === p.id).length;
                 return (
-                  <div key={p.id} className="p-4 rounded-2xl bg-white/[0.02] border border-[#D4AF37]/10 flex items-center justify-between group hover:border-[#D4AF37]/30 transition-all">
+                  <div key={p.id} className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 flex items-center justify-between group hover:border-white/30 transition-all">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-[#D4AF37]/10 border border-[#D4AF37]/20 rounded-xl flex items-center justify-center text-[#D4AF37]">
+                      <div className="w-10 h-10 bg-white/10 border border-white/20 rounded-xl flex items-center justify-center text-white">
                         <Home className="w-4 h-4" />
                       </div>
                       <div>
@@ -2829,7 +2855,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                         <p className="text-[9px] font-mono text-slate-500 mt-0.5 uppercase tracking-wider">Rooms Occupied: {count}</p>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-slate-600 group-hover:text-[#D4AF37] transition-all transform group-hover:translate-x-1" />
+                    <ChevronRight className="w-4 h-4 text-slate-600 group-hover:text-white transition-all transform group-hover:translate-x-1" />
                   </div>
                 );
               })}
@@ -2844,7 +2870,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
           {/* Financial Health Circular SVG Ring and details */}
           <motion.div 
             variants={item}
-            className="p-6 rounded-3xl border border-[#D4AF37]/15 bg-[#0B0C10]/95 backdrop-blur-md shadow-xl text-center flex flex-col justify-between"
+            className="p-6 rounded-3xl border border-white/15 bg-[#0B0C10]/95 backdrop-blur-md shadow-xl text-center flex flex-col justify-between"
           >
             <div>
               <p className="text-[10px] text-slate-500 uppercase tracking-widest font-mono mb-6">VAULT REVENUE DISTRIBUTION</p>
@@ -2867,7 +2893,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                     cy="50" 
                     r="40" 
                     fill="transparent" 
-                    stroke="#D4AF37" 
+                    stroke="#FFFFFF" 
                     strokeWidth="8" 
                     strokeDasharray={251.2}
                     strokeDashoffset={251.2 - (251.2 * collectionPercentage) / 100}
@@ -2886,13 +2912,13 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
                     strokeDashoffset={251.2 - (251.2 * collectionPercentage) / 100}
                     strokeLinecap="round"
                     className="transition-all duration-1000 ease-out"
-                    style={{ stroke: '#D4AF37' }}
+                    style={{ stroke: '#FFFFFF' }}
                   />
                 </svg>
                 {/* Center Stats */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-3xl font-bold font-mono text-[#FFFBF0] tracking-tight">{collectionPercentage}%</span>
-                  <span className="text-[8px] font-black uppercase text-[#D4AF37] font-mono tracking-widest mt-1">SECURED RATIO</span>
+                  <span className="text-[8px] font-black uppercase text-white font-mono tracking-widest mt-1">SECURED RATIO</span>
                 </div>
               </div>
 
@@ -2900,7 +2926,7 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
               <div className="space-y-3.5 text-left pt-4 border-t border-white/[0.04] text-xs font-medium">
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span className="w-2 h-2 rounded-full bg-white" />
                     <span className="text-slate-400">Paid Accounts</span>
                   </div>
                   <span className="font-mono text-white font-bold">{stats.paidCount} of {stats.totalCount}</span>
@@ -2932,14 +2958,14 @@ function LegacyDashboardPlaceholder({ data, setBatchModal, setBulkTableModal, pr
             <div className="space-y-3">
               <button 
                 onClick={() => setBatchModal({ open: true })}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5 hover:border-[#D4AF37]/35 hover:bg-white/[0.04] font-serif uppercase tracking-widest font-black text-[9px] text-[#D4AF37] text-left transition-all cursor-pointer"
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5 hover:border-white/35 hover:bg-white/[0.04] font-serif uppercase tracking-widest font-black text-[9px] text-white text-left transition-all cursor-pointer"
               >
                 <span>Initialize Batch Overrides</span>
                 <ChevronRight className="w-3.5 h-3.5 shrink-0" />
               </button>
               
-              <div className="p-3 rounded-xl bg-[#D4AF37]/5 border border-[#D4AF37]/10 flex items-center gap-3">
-                <FileText className="w-5 h-5 text-[#D4AF37] shrink-0" />
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center gap-3">
+                <FileText className="w-5 h-5 text-white shrink-0" />
                 <div className="text-left">
                   <h4 className="text-[10px] font-serif font-black text-[#FFFBF0] uppercase">Auditable Logs Secure</h4>
                   <p className="text-[8px] text-slate-400 font-mono mt-0.5">Database integrity holds clean signatures.</p>
@@ -3566,7 +3592,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
               </div>
               <div className="flex items-center justify-between text-[9px] text-[#8A8D98] font-mono border-t border-white/5 pt-2">
                 <span>Utility Carriage</span>
-                <span className="text-emerald-400 font-bold">Enabled</span>
+                <span className="text-white font-bold">Enabled</span>
               </div>
             </div>
             
@@ -3624,13 +3650,13 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
                 let statusClass = "bg-rose-500/10 text-rose-600 border border-rose-500/10";
                 if (t.isPaid || remaining <= 0) {
                   status = "Paid";
-                  statusClass = "bg-emerald-500/10 text-emerald-600 border border-[#76FF03]/20";
+                  statusClass = "bg-white/10 text-white border border-white/20";
                 } else if ((t.paidAmount || 0) > 0 || (detail.paidAmount || 0) > 0) {
                   status = "Partial";
                   statusClass = "bg-amber-500/10 text-amber-600 border border-amber-500/15";
                 }
 
-                const dueColor = remaining <= 0 ? "text-emerald-500" : "text-rose-600";
+                const dueColor = remaining <= 0 ? "text-white" : "text-rose-600";
                 const initials = t.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
 
                 return (
@@ -3685,7 +3711,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
                         <span className={cn("px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider", statusClass)}>
                           {status}
                         </span>
-                        <span className={cn("font-mono font-black text-xs tracking-tight", isFocused ? dueColor : remaining <= 0 ? "text-emerald-400" : "text-rose-500")}>
+                        <span className={cn("font-mono font-black text-xs tracking-tight", isFocused ? dueColor : remaining <= 0 ? "text-white" : "text-rose-500")}>
                           {formatCurrency(remaining)}
                         </span>
                       </div>
@@ -3739,7 +3765,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
                             : "bg-white/[0.02] text-slate-300 border-white/5 hover:bg-white/10"
                         )}
                       >
-                        <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
+                        <MessageCircle className="w-3.5 h-3.5 text-white" />
                         Alert
                       </button>
                     </div>
@@ -3856,7 +3882,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
                       "w-11 h-11 rounded-full border transition-all flex items-center justify-center cursor-pointer shadow-md group",
                       activeTenant.isPaid 
                         ? "bg-rose-500/10 text-rose-400 border-rose-500/15 hover:bg-rose-500/20" 
-                        : "bg-emerald-500/10 text-emerald-400 border-emerald-500/15 hover:bg-emerald-500/20"
+                        : "bg-white/10 text-white border-white/15 hover:bg-white/20"
                     )}
                     title={activeTenant.isPaid ? 'Mark Unpaid' : 'Mark Paid'}
                   >
@@ -3917,7 +3943,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
                     <span className={cn(
                       "px-4.5 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest border",
                       activeTenant.isPaid 
-                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" 
+                        ? "bg-white/10 text-white border-white/20" 
                         : "bg-rose-500/10 text-rose-400 border-rose-500/20 animate-pulse"
                     )}>
                       {activeTenant.isPaid ? 'Active / Paid' : 'Draft / Unpaid'}
@@ -4219,7 +4245,7 @@ function _DeprecatedSettingsView({
               className={cn(
                 "flex items-center gap-2 py-2 px-4 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all duration-300 select-none cursor-pointer border",
                 active 
-                  ? "bg-[#76FF03]/10 text-[#76FF03] border-[#76FF03]/20 shadow-md shadow-[#76FF03]/5"
+                  ? "bg-white/10 text-white border-white/20 shadow-md shadow-white/5"
                   : "bg-transparent text-slate-400 border-transparent hover:text-white"
               )}
             >
@@ -4244,7 +4270,7 @@ function _DeprecatedSettingsView({
                 <div>
                   <h3 className="text-xl font-bold text-white tracking-tight flex items-center gap-3">
                     Data & Backup
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.5)]" />
                   </h3>
                   <p className="text-[10px] text-slate-500 uppercase tracking-wider mt-1">Download and restore full JSON database records</p>
                 </div>
@@ -4266,7 +4292,7 @@ function _DeprecatedSettingsView({
                       Restore Rollover Backup
                     </button>
                   )}
-                  <button onClick={exportData} className="px-3.5 py-2 bg-[#76FF03]/5 hover:bg-[#76FF03]/10 rounded-xl text-[10px] font-bold text-[#76FF03] border border-[#76FF03]/10 uppercase tracking-widest flex items-center gap-2 transition-all cursor-pointer">
+                  <button onClick={exportData} className="px-3.5 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-[10px] font-bold text-white border border-white/10 uppercase tracking-widest flex items-center gap-2 transition-all cursor-pointer">
                       <Download className="w-3 h-3" />
                       Backup JSON
                   </button>
@@ -4331,8 +4357,8 @@ function _DeprecatedSettingsView({
                   <button onClick={() => confirm('Prune records older than 12 months?') && cleanOldHistory(12)} className="w-full py-2 bg-blue-500/10 text-blue-400 rounded-xl text-[10px] font-bold uppercase tracking-widest hover:bg-blue-500 hover:text-white transition-all cursor-pointer">Cleanup History</button>
                 </div>
 
-                <div className="glass-panel p-6 rounded-3xl space-y-4 border border-white/5 hover:border-emerald-500/20 transition-all group">
-                  <div className="w-10 h-10 bg-emerald-500/10 rounded-xl flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
+                <div className="glass-panel p-6 rounded-3xl space-y-4 border border-white/5 hover:border-white/20 transition-all group">
+                  <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-white group-hover:scale-110 transition-transform">
                      <ArrowDownUp className="w-5 h-5" />
                   </div>
                   <div>
@@ -4344,7 +4370,7 @@ function _DeprecatedSettingsView({
                       recalculateBalances();
                       alert('Audit complete! All balances synchronized.');
                     }
-                  }} className="w-full py-2 bg-emerald-500/10 text-emerald-400 rounded-xl text-[10px] font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all cursor-pointer">Recalculate All</button>
+                  }} className="w-full py-2 bg-white/10 text-white rounded-xl text-[10px] font-bold uppercase tracking-widest hover:bg-neutral-200 hover:text-[#050505] transition-all cursor-pointer">Recalculate All</button>
                 </div>
               </div>
             </section>
@@ -4455,7 +4481,7 @@ function _DeprecatedSettingsView({
                             <span className="text-blue-400 font-normal">{log.month}</span>
                           </p>
                           <p className="text-[10px] text-slate-500 font-mono">
-                            Field: <span className="text-slate-300 font-semibold">{log.fieldName}</span> | Value Updated: <span className="text-rose-400 line-through">{log.oldValue}</span> → <span className="text-emerald-400 font-bold">{log.newValue}</span>
+                            Field: <span className="text-slate-300 font-semibold">{log.fieldName}</span> | Value Updated: <span className="text-rose-400 line-through">{log.oldValue}</span> → <span className="text-white font-bold">{log.newValue}</span>
                           </p>
                         </div>
                         <span className="text-[9px] text-slate-600 font-mono self-start sm:self-center bg-slate-900 border border-white/5 px-2 py-0.5 rounded-md whitespace-nowrap">{new Date(log.timestamp).toLocaleString()}</span>
@@ -4494,14 +4520,14 @@ function _DeprecatedSettingsView({
                   className={cn(
                     "p-6 rounded-2xl border transition-all duration-300 cursor-pointer text-left flex flex-col justify-between h-44 sm:h-40",
                     calendarSystem === 'AD'
-                      ? "bg-[#76FF03]/5 border-[#76FF03]/40 shadow-lg shadow-[#76FF03]/5"
+                      ? "bg-white/5 border-white/40 shadow-lg shadow-white/5"
                       : "bg-slate-950/20 border-white/5 hover:border-white/10 hover:bg-slate-950/40"
                   )}
                 >
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-black text-white uppercase tracking-widest font-mono">English Calendar (A.D.)</span>
-                      {calendarSystem === 'AD' && <span className="w-2 h-2 rounded-full bg-[#76FF03] shadow-[0_0_8px_#76FF03]" />}
+                      {calendarSystem === 'AD' && <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_#FFFFFF]" />}
                     </div>
                     <p className="text-[10px] text-slate-500 font-mono mt-1 uppercase tracking-wider">Gregorian Solar Cycle</p>
                     <p className="text-xs text-slate-400 mt-3 leading-relaxed">
@@ -4521,14 +4547,14 @@ function _DeprecatedSettingsView({
                   className={cn(
                     "p-6 rounded-2xl border transition-all duration-300 cursor-pointer text-left flex flex-col justify-between h-44 sm:h-40",
                     calendarSystem === 'BS'
-                      ? "bg-[#76FF03]/5 border-[#76FF03]/40 shadow-lg shadow-[#76FF03]/5"
+                      ? "bg-white/5 border-white/40 shadow-lg shadow-white/5"
                       : "bg-slate-950/20 border-white/5 hover:border-white/10 hover:bg-slate-950/40"
                   )}
                 >
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-black text-white uppercase tracking-widest font-mono">Nepali Calendar (B.S.)</span>
-                      {calendarSystem === 'BS' && <span className="w-2 h-2 rounded-full bg-[#76FF03] shadow-[0_0_8px_#76FF03]" />}
+                      {calendarSystem === 'BS' && <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_#FFFFFF]" />}
                     </div>
                     <p className="text-[10px] text-slate-500 font-mono mt-1 uppercase tracking-wider">Bikram Sambat Lunar-Solar Cycle</p>
                     <p className="text-xs text-slate-400 mt-3 leading-relaxed">
@@ -4536,7 +4562,7 @@ function _DeprecatedSettingsView({
                     </p>
                   </div>
                   <div className="text-[10px] text-slate-500 font-mono pt-2 border-t border-white/5 mt-auto">
-                    Cycle Format: <span className="text-[#76FF03] font-bold font-sans">BS-YYYY-MM</span>
+                    Cycle Format: <span className="text-white font-bold font-sans">BS-YYYY-MM</span>
                   </div>
                 </div>
               </div>
@@ -4552,10 +4578,10 @@ function _DeprecatedSettingsView({
                   </div>
                   <div className="p-3 bg-slate-950/40 rounded-xl border border-white/5 space-y-1">
                     <p className="text-[9px] text-slate-500 uppercase tracking-widest font-mono">Current Nepali Date</p>
-                    <p className="font-bold text-[#76FF03] font-sans">{new NepaliDate().format('YYYY MMMM DD')}</p>
+                    <p className="font-bold text-white font-sans">{new NepaliDate().format('YYYY MMMM DD')}</p>
                   </div>
-                  <div className="p-3 bg-[#76FF03]/5 rounded-xl border border-[#76FF03]/10 space-y-1">
-                    <p className="text-[9px] text-[#76FF03]/70 uppercase tracking-widest font-mono">Active Billing Cycle</p>
+                  <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-1">
+                    <p className="text-[9px] text-white/70 uppercase tracking-widest font-mono">Active Billing Cycle</p>
                     <p className="font-black text-white font-sans">{formatMonthStr(data.activeMonth)}</p>
                   </div>
                 </div>
@@ -4580,7 +4606,7 @@ function _DeprecatedSettingsView({
                       setActiveMonth(currentMonth);
                       showToast(`Active billing cycle initialized to ${formatMonthStr(currentMonth)}`);
                     }}
-                    className="px-4 py-2 bg-slate-900 border border-white/10 hover:border-[#76FF03]/40 text-slate-300 hover:text-white rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all cursor-pointer whitespace-nowrap self-start sm:self-center font-mono"
+                    className="px-4 py-2 bg-slate-900 border border-white/10 hover:border-white/40 text-slate-300 hover:text-white rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all cursor-pointer whitespace-nowrap self-start sm:self-center font-mono"
                   >
                     🔄 Initialize Cycle
                   </button>
@@ -4603,7 +4629,7 @@ function _DeprecatedSettingsView({
                 <h3 className="text-xl font-bold text-white tracking-tight">System Storage</h3>
                 <span className={cn(
                   "text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border", 
-                  quotaUsage > 80 ? "bg-rose-500/10 text-rose-400 border-rose-500/20 shadow-[0_0_15px_rgba(244,63,94,0.15)]" : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                  quotaUsage > 80 ? "bg-rose-500/10 text-rose-400 border-rose-500/20 shadow-[0_0_15px_rgba(244,63,94,0.15)]" : "bg-white/10 text-white border-white/20"
                 )}>
                   {quotaUsage.toFixed(2)}% Capacity Used
                 </span>
@@ -4633,8 +4659,8 @@ function _DeprecatedSettingsView({
                     <p className="text-[9px] font-black text-slate-600 uppercase mb-1">Active Tenants</p>
                     <p className="text-lg font-bold text-white">{data.tenants.length}</p>
                  </div>
-                 <div className="p-4 bg-[#76FF03]/5 rounded-2xl border border-[#76FF03]/10">
-                    <p className="text-[9px] font-black text-[#76FF03] uppercase mb-1">History Entries</p>
+                 <div className="p-4 bg-white/5 rounded-2xl border border-white/10">
+                    <p className="text-[9px] font-black text-white uppercase mb-1">History Entries</p>
                     <p className="text-lg font-bold text-white">{data.history.length}</p>
                  </div>
                  <div className="p-4 bg-white/5 rounded-2xl border border-white/5">
@@ -4643,7 +4669,7 @@ function _DeprecatedSettingsView({
                  </div>
                  <div className="p-4 bg-white/5 rounded-2xl border border-white/5">
                     <p className="text-[9px] font-black text-slate-600 uppercase mb-1">Active Cycle</p>
-                    <p className="text-xs font-bold text-[#76FF03] truncate">{data.activeMonth}</p>
+                    <p className="text-xs font-bold text-white truncate">{data.activeMonth}</p>
                  </div>
               </div>
               <div className="grid grid-cols-2 gap-4 mt-4">

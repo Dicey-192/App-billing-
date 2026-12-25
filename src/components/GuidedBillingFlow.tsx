@@ -31,6 +31,7 @@ export interface GuidedBillingFlowProps {
   tenants: Tenant[];
   properties: Property[];
   activeMonth: string;
+  calendarSystem?: 'AD' | 'BS';
   onMonthChange: (month: string) => void;
   onBack: () => void;
   onNavigateToTenants: () => void;
@@ -46,6 +47,7 @@ export interface GuidedBillingFlowProps {
       waterCharges: number;
       otherFees: number;
       openingBalance: number;
+      advanceAmount?: number;
       totalDue: number;
     }
   ) => any;
@@ -68,12 +70,18 @@ export function getCurrentNepaliMonth(): string {
   }
 }
 
+export function getCurrentCycleMonth(calendarSystem: 'AD' | 'BS' = 'BS'): string {
+  if (calendarSystem === 'BS') return getCurrentNepaliMonth();
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export function getNextNepaliMonth(currentMonthStr: string): string {
   if (!currentMonthStr) return getCurrentNepaliMonth();
-  const match = currentMonthStr.match(/^BS-(\d{4})-(\d{1,2})$/);
-  if (match) {
-    let year = parseInt(match[1], 10);
-    let month = parseInt(match[2], 10);
+  const bsMatch = currentMonthStr.match(/^BS-(\d{4})-(\d{1,2})$/);
+  if (bsMatch) {
+    let year = parseInt(bsMatch[1], 10);
+    let month = parseInt(bsMatch[2], 10);
     if (month >= 12) {
       year += 1;
       month = 1;
@@ -82,6 +90,18 @@ export function getNextNepaliMonth(currentMonthStr: string): string {
     }
     return `BS-${year}-${String(month).padStart(2, '0')}`;
   }
+  const adMatch = currentMonthStr.match(/^(\d{4})-(\d{1,2})$/);
+  if (adMatch) {
+    let year = parseInt(adMatch[1], 10);
+    let month = parseInt(adMatch[2], 10);
+    if (month >= 12) {
+      year += 1;
+      month = 1;
+    } else {
+      month += 1;
+    }
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
   return getCurrentNepaliMonth();
 }
 
@@ -89,6 +109,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
   tenants,
   properties,
   activeMonth,
+  calendarSystem,
   onMonthChange,
   onBack,
   onNavigateToTenants,
@@ -100,28 +121,35 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
   currentUser,
   initialStep
 }) => {
-  const currentCalendarNepaliMonth = useMemo(() => getCurrentNepaliMonth(), []);
+  const effectiveCalendarSystem: 'AD' | 'BS' = useMemo(() => {
+    if (calendarSystem) return calendarSystem;
+    if (activeMonth && activeMonth.startsWith('BS-')) return 'BS';
+    if (activeMonth && /^\d{4}-\d{2}$/.test(activeMonth)) return 'AD';
+    return 'BS';
+  }, [calendarSystem, activeMonth]);
+
+  const currentCalendarMonth = useMemo(() => getCurrentCycleMonth(effectiveCalendarSystem), [effectiveCalendarSystem]);
 
   // Determine detected target month for rollover
   const detectedTargetMonth = useMemo(() => {
     // If active month is behind current calendar, detected target is current calendar month
-    if (activeMonth && activeMonth !== currentCalendarNepaliMonth) {
-      return currentCalendarNepaliMonth;
+    if (activeMonth && activeMonth !== currentCalendarMonth) {
+      return currentCalendarMonth;
     }
     // Otherwise next logical cycle
-    return getNextNepaliMonth(activeMonth);
-  }, [activeMonth, currentCalendarNepaliMonth]);
+    return activeMonth ? getNextNepaliMonth(activeMonth) : currentCalendarMonth;
+  }, [activeMonth, currentCalendarMonth]);
 
   // Is rollover already completed for current month?
   const isRolloverCompletedForCurrent = useMemo(() => {
     if (!activeMonth) return false;
-    return activeMonth === currentCalendarNepaliMonth;
-  }, [activeMonth, currentCalendarNepaliMonth]);
+    return activeMonth === currentCalendarMonth;
+  }, [activeMonth, currentCalendarMonth]);
 
   // Determine initial step: if new month detected and not rolled over, start at 'rollover'; otherwise 'entry'
   const [currentStep, setCurrentStep] = useState<FlowStep>(() => {
     if (initialStep) return initialStep;
-    if (!activeMonth || activeMonth !== currentCalendarNepaliMonth) {
+    if (!activeMonth || activeMonth !== currentCalendarMonth) {
       return 'rollover';
     }
     return 'entry';
@@ -234,10 +262,17 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
       const elecCost = elecUnits * (prop?.electricRate || 0);
       const waterUnits = Math.max(0, numWater - t.prevWaterReading);
       const waterCost = waterUnits * (prop?.waterRate || 0);
-      const baseRent = t.rent || 0;
-      const otherFees = (t.expenses || []).reduce((acc, exp) => acc + (Number(exp.amount) || 0), 0);
-      const openingBalance = t.previousDues || 0;
-      const totalDue = baseRent + elecCost + waterCost + otherFees + openingBalance;
+      const baseRent = t.manualOverrides?.baseRent !== undefined ? t.manualOverrides.baseRent : (t.rent || 0);
+      const otherFees = t.manualOverrides?.otherFees !== undefined
+        ? t.manualOverrides.otherFees
+        : (t.expenses || []).reduce((acc, exp) => acc + (Number(exp.amount) || 0), 0);
+      const openingBalance = t.manualOverrides?.openingBalance !== undefined
+        ? t.manualOverrides.openingBalance
+        : (Number(t.previousDues) || 0);
+      const advanceAmount = t.manualOverrides?.advanceAmount !== undefined
+        ? t.manualOverrides.advanceAmount
+        : (Number(t.advancePayment) || 0);
+      const totalDue = Math.max(0, baseRent + elecCost + waterCost + otherFees + openingBalance - advanceAmount);
 
       return {
         tenant: t,
@@ -253,6 +288,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
         baseRent,
         otherFees,
         openingBalance,
+        advanceAmount,
         totalDue,
         isReady,
         isConfirmed
@@ -389,17 +425,19 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
           // Update each tenant for the new cycle
           for (const t of propTenants) {
             const billing = getTenantBillingDetails(t, prop);
-            const balanceForward = billing.outstandingBalance;
+            const balanceForward = billing.remaining;
+            const advanceForward = billing.excessAdvance;
 
             const updates: Partial<Tenant> = {
               prevElecReading: t.currElecReading,
               currElecReading: 0,
               prevWaterReading: t.currWaterReading,
               currWaterReading: 0,
-              isPaid: balanceForward <= 0,
+              isPaid: false,
               paidAmount: 0,
               payments: [],
               previousDues: balanceForward,
+              advancePayment: advanceForward,
               manualOverrides: undefined,
               updatedAt: Date.now()
             };
@@ -476,6 +514,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
       waterCharges: item.waterCost,
       otherFees: item.otherFees,
       openingBalance: item.openingBalance,
+      advanceAmount: item.advanceAmount,
       totalDue: item.totalDue
     };
 
@@ -531,7 +570,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
               <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#A3A3A3] font-mono">
                 Guided Billing Process
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#76FF03]/10 text-[#76FF03] border border-[#76FF03]/20 font-mono">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-white border border-white/20 font-mono">
                 {activeMonth ? formatMonthStr(activeMonth) : 'Current Cycle'}
               </span>
             </div>
@@ -546,7 +585,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
           {readyCount > 0 && currentStep === 'entry' && (
             <button
               onClick={handleContinueToReview}
-              className="px-4 py-2 bg-[#76FF03] text-black font-black text-xs uppercase tracking-wider rounded-xl hover:bg-[#68e000] transition-all shadow-lg flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2 bg-white text-black font-black text-xs uppercase tracking-wider rounded-xl hover:bg-neutral-200 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
             >
               <span>Continue to Review ({readyCount})</span>
               <ArrowRight className="w-4 h-4" />
@@ -569,12 +608,12 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
               currentStep === 'rollover'
                 ? 'bg-white/10 border border-white/20 text-white shadow-inner font-bold'
                 : isRolloverCompletedForCurrent
-                ? 'bg-emerald-950/20 text-emerald-400 border border-emerald-500/20'
+                ? 'bg-white/5 text-white border border-white/20'
                 : 'text-neutral-400 hover:bg-white/5'
             }`}
           >
             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono ${
-              isRolloverCompletedForCurrent ? 'bg-emerald-500 text-black' : currentStep === 'rollover' ? 'bg-white text-black' : 'bg-white/10 text-neutral-400'
+              isRolloverCompletedForCurrent ? 'bg-white text-[#050505]' : currentStep === 'rollover' ? 'bg-white text-black' : 'bg-white/10 text-neutral-400'
             }`}>
               {isRolloverCompletedForCurrent ? <Check className="w-4 h-4 stroke-[3]" /> : '1'}
             </div>
@@ -598,7 +637,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             }`}
           >
             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono ${
-              currentStep === 'entry' ? 'bg-[#76FF03] text-black font-black' : readyCount > 0 ? 'bg-white/20 text-white' : 'bg-white/10 text-neutral-400'
+              currentStep === 'entry' ? 'bg-white text-black font-black' : readyCount > 0 ? 'bg-white/20 text-white' : 'bg-white/10 text-neutral-400'
             }`}>
               2
             </div>
@@ -650,7 +689,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             }`}
           >
             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono ${
-              currentStep === 'completion' ? 'bg-[#76FF03] text-black font-black' : confirmedCount > 0 ? 'bg-emerald-600 text-white' : 'bg-white/10 text-neutral-400'
+              currentStep === 'completion' ? 'bg-white text-black font-black' : confirmedCount > 0 ? 'bg-white text-[#050505]' : 'bg-white/10 text-neutral-400'
             }`}>
               4
             </div>
@@ -678,7 +717,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Nepali Calendar Detection: {formatMonthStr(currentCalendarNepaliMonth)}</span>
+                <span>{effectiveCalendarSystem === 'BS' ? 'Nepali Calendar' : 'Calendar'} Detection: {formatMonthStr(currentCalendarMonth)}</span>
               </div>
               <h2 className="text-3xl sm:text-4xl font-black text-white font-sans tracking-tight">
                 New Month Detected
@@ -695,17 +734,17 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 <p className="text-lg font-bold text-white mt-1 font-sans">{activeMonth ? formatMonthStr(activeMonth) : 'None'}</p>
                 <p className="text-xs text-neutral-400 mt-0.5">{activeMonth || 'Not initialized'}</p>
               </div>
-              <div className="p-4 bg-emerald-950/20 border border-emerald-500/30 rounded-2xl">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-400 font-mono">Target Rollover Cycle</p>
+              <div className="p-4 bg-white/5 border border-white/30 rounded-2xl">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-white font-mono">Target Rollover Cycle</p>
                 <p className="text-lg font-black text-white mt-1 font-sans">{formatMonthStr(detectedTargetMonth)}</p>
-                <p className="text-xs text-emerald-400 mt-0.5">{detectedTargetMonth}</p>
+                <p className="text-xs text-white mt-0.5">{detectedTargetMonth}</p>
               </div>
             </div>
 
             {/* What Will Happen - Simple List */}
             <div className="bg-black/40 border border-white/10 rounded-2xl p-5 space-y-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-neutral-300 font-mono flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#76FF03]" />
+                <Sparkles className="w-4 h-4 text-white" />
                 What will happen during Rollover:
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
@@ -740,7 +779,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 </div>
 
                 <div className="flex items-start gap-3 p-3 bg-white/5 rounded-xl border border-white/5">
-                  <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-lg shrink-0">
+                  <div className="p-2 bg-white/10 text-white rounded-lg shrink-0">
                     <Home className="w-4 h-4" />
                   </div>
                   <div>
@@ -778,7 +817,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   </button>
                   <button
                     onClick={() => setCurrentStep('entry')}
-                    className="w-full sm:w-auto px-6 py-3.5 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-sm uppercase tracking-wider rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full sm:w-auto px-6 py-3.5 bg-white hover:bg-neutral-200 text-black font-black text-sm uppercase tracking-wider rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>Proceed to Enter Meter Readings</span>
                     <ArrowRight className="w-4 h-4" />
@@ -789,7 +828,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   <button
                     onClick={handleExecuteRollover}
                     disabled={isRollingOver}
-                    className="w-full sm:w-auto px-8 py-4 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-sm uppercase tracking-wider rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto px-8 py-4 bg-white hover:bg-neutral-200 text-black font-black text-sm uppercase tracking-wider rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isRollingOver ? (
                       <>
@@ -839,7 +878,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
               {/* Cycle badge */}
               <div className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2 text-xs font-mono text-neutral-300 shrink-0">
-                <Calendar className="w-4 h-4 text-[#76FF03]" />
+                <Calendar className="w-4 h-4 text-white" />
                 <span className="font-bold text-white">{activeMonth ? formatMonthStr(activeMonth) : 'Current'}</span>
               </div>
             </div>
@@ -853,7 +892,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   placeholder="Search by tenant name or room..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#76FF03]/50 font-sans"
+                  className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/50 font-sans"
                 />
               </div>
 
@@ -862,7 +901,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   <select
                     value={selectedPropertyId}
                     onChange={(e) => setSelectedPropertyId(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:border-[#76FF03]/50 font-sans cursor-pointer"
+                    className="w-full px-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:border-white/50 font-sans cursor-pointer"
                   >
                     <option value="all">All Properties</option>
                     {properties.map(p => (
@@ -877,7 +916,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 onClick={() => setIsSpreadsheetOpen(prev => !prev)}
                 className="w-full sm:w-auto px-4 py-2.5 bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white rounded-xl text-xs font-bold uppercase tracking-wider border border-white/5 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <FileSpreadsheet className="w-4 h-4 text-white" />
                 <span>Bulk Paste</span>
                 {isSpreadsheetOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
@@ -895,7 +934,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   <div className="p-4 bg-black/50 border border-white/10 rounded-xl space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-neutral-300 font-mono flex items-center gap-2">
-                        <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                        <FileSpreadsheet className="w-4 h-4 text-white" />
                         Spreadsheet Bulk Data Import
                       </span>
                       <span className="text-[11px] text-neutral-400">Copy columns from Excel / Google Sheets and paste below</span>
@@ -910,20 +949,20 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
                       placeholder={`101\tAlice\t120\t55\n102\tBob\t85\t30`}
-                      className="w-full p-3 bg-black/80 border border-white/10 rounded-xl text-xs font-mono text-white placeholder-neutral-600 focus:outline-none focus:border-[#76FF03]/50"
+                      className="w-full p-3 bg-black/80 border border-white/10 rounded-xl text-xs font-mono text-white placeholder-neutral-600 focus:outline-none focus:border-white/50"
                     />
 
                     <div className="flex items-center justify-between">
                       <button
                         onClick={handleParseSpreadsheetData}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                        className="px-4 py-2 bg-white hover:bg-neutral-200 text-[#050505] font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
                       >
                         <Sparkles className="w-4 h-4" />
                         <span>Parse & Match Data</span>
                       </button>
 
                       {pasteResultMsg && (
-                        <span className="text-xs text-[#76FF03] font-mono">{pasteResultMsg}</span>
+                        <span className="text-xs text-white font-mono">{pasteResultMsg}</span>
                       )}
                     </div>
                   </div>
@@ -943,9 +982,9 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   key={t.id}
                   className={`bg-[#18181B] border rounded-2xl p-4 shadow-lg transition-all space-y-3 ${
                     item.isConfirmed
-                      ? 'border-emerald-500/30 bg-emerald-950/10'
+                      ? 'border-white/30 bg-white/5'
                       : item.isReady
-                      ? 'border-[#76FF03]/40 bg-[#76FF03]/5'
+                      ? 'border-white/40 bg-white/5'
                       : 'border-white/10 hover:border-white/20'
                   }`}
                 >
@@ -1035,12 +1074,12 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   {/* Card Status Indicator */}
                   <div className="flex items-center justify-between pt-1">
                     {item.isConfirmed ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 font-mono">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white font-mono">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Bill Generated for {activeMonth}
+                        Bill Generated for {activeMonth ? formatMonthStr(activeMonth) : 'Current Cycle'}
                       </span>
                     ) : item.isReady ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#76FF03] font-mono">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white font-mono">
                         <Check className="w-3.5 h-3.5 stroke-[3]" />
                         Ready for Review (Total: {formatCurrency(item.totalDue)})
                       </span>
@@ -1053,7 +1092,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                     {item.isReady && !item.isConfirmed && (
                       <button
                         onClick={() => handleOpenReview(t.id)}
-                        className="text-xs font-bold text-white hover:text-[#76FF03] flex items-center gap-1 cursor-pointer transition-all"
+                        className="text-xs font-bold text-white hover:text-white flex items-center gap-1 cursor-pointer transition-all"
                       >
                         <span>Review</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -1070,7 +1109,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             <div className="text-center sm:text-left">
               <p className="text-xs font-bold text-white font-sans">
                 {readyCount > 0 ? (
-                  <span className="text-[#76FF03] font-mono font-black">{readyCount} tenant(s) ready for review</span>
+                  <span className="text-white font-mono font-black">{readyCount} tenant(s) ready for review</span>
                 ) : (
                   <span className="text-neutral-400">No tenants ready yet (need both electricity & water)</span>
                 )}
@@ -1107,7 +1146,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
               <button
                 onClick={handleContinueToReview}
                 disabled={readyCount === 0}
-                className="flex-1 sm:flex-none px-6 py-3 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex-1 sm:flex-none px-6 py-3 bg-white hover:bg-neutral-200 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span>Continue to Review</span>
                 <ArrowRight className="w-4 h-4" />
@@ -1155,7 +1194,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
               </div>
               <button
                 onClick={() => setCurrentStep('entry')}
-                className="px-6 py-3 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-lg cursor-pointer inline-flex items-center gap-2"
+                className="px-6 py-3 bg-white hover:bg-neutral-200 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-lg cursor-pointer inline-flex items-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Go Back to Readings</span>
@@ -1190,7 +1229,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                   <div className="flex items-center gap-4 justify-between sm:justify-end border-t sm:border-t-0 pt-3 sm:pt-0 border-white/5">
                     <div className="text-right">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 font-mono">Total Calculated</p>
-                      <p className="text-xl font-black text-[#76FF03] font-mono leading-none mt-0.5">
+                      <p className="text-xl font-black text-white font-mono leading-none mt-0.5">
                         {formatCurrency(item.totalDue)}
                       </p>
                     </div>
@@ -1238,7 +1277,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             {/* Header: Property & Tenant Info */}
             <div className="border-b border-white/10 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-[#76FF03] font-mono">Statement of Account</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-white font-mono">Statement of Account</p>
                 <h2 className="text-2xl sm:text-3xl font-black text-white font-sans tracking-tight mt-1">
                   {activeReviewItem.tenant.name}
                 </h2>
@@ -1331,9 +1370,9 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
             </div>
 
             {/* Total Summary Banner */}
-            <div className="p-5 bg-gradient-to-r from-emerald-950/40 via-zinc-900 to-black border border-[#76FF03]/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="p-5 bg-gradient-to-r from-white/5 via-zinc-900 to-black border border-white/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-[#76FF03] font-mono">Net Payable Amount</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-white font-mono">Net Payable Amount</p>
                 <p className="text-xs text-neutral-400 mt-0.5">Total due for {formatMonthStr(activeMonth)} cycle</p>
               </div>
 
@@ -1355,7 +1394,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
               <button
                 onClick={() => handleConfirmBill(activeReviewItem)}
-                className="w-full sm:w-auto px-8 py-3.5 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-sm uppercase tracking-wider rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto px-8 py-3.5 bg-white hover:bg-neutral-200 text-black font-black text-sm uppercase tracking-wider rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Check className="w-5 h-5 stroke-[3]" />
                 <span>Confirm & Generate Bill</span>
@@ -1376,7 +1415,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
         >
           <div className="bg-[#18181B] border border-white/15 rounded-3xl p-8 sm:p-12 text-center space-y-8 shadow-2xl">
             {/* Celebration Icon */}
-            <div className="w-20 h-20 bg-[#76FF03]/10 border-2 border-[#76FF03]/40 rounded-full flex items-center justify-center mx-auto text-[#76FF03] shadow-lg shadow-[#76FF03]/10">
+            <div className="w-20 h-20 bg-white/10 border-2 border-white/40 rounded-full flex items-center justify-center mx-auto text-white shadow-lg shadow-white/10">
               <CheckCircle2 className="w-10 h-10 stroke-[2.5]" />
             </div>
 
@@ -1385,7 +1424,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 Billing Cycle Complete!
               </h2>
               <p className="text-base text-neutral-300 font-sans">
-                <strong className="text-white">{confirmedCount} bill(s)</strong> have been generated successfully for <strong className="text-[#76FF03]">{formatMonthStr(activeMonth)}</strong>.
+                <strong className="text-white">{confirmedCount} bill(s)</strong> have been generated successfully for <strong className="text-white">{formatMonthStr(activeMonth)}</strong>.
               </p>
               <p className="text-xs text-neutral-500 font-mono pt-1">
                 All records, meter readings, and arrears have been permanently written to storage.
@@ -1401,12 +1440,12 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
               <div className="p-4 bg-white/5 rounded-2xl border border-white/5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 font-mono">Billing Cycle</p>
-                <p className="text-base font-black text-[#76FF03] font-mono mt-2">{activeMonth}</p>
+                <p className="text-base font-black text-white font-mono mt-2">{activeMonth}</p>
               </div>
 
               <div className="p-4 bg-white/5 rounded-2xl border border-white/5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 font-mono">Status</p>
-                <p className="text-base font-black text-emerald-400 font-mono mt-2">Saved Permanently</p>
+                <p className="text-base font-black text-white font-mono mt-2">Saved Permanently</p>
               </div>
             </div>
 
@@ -1428,7 +1467,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
               <button
                 onClick={onBack}
-                className="w-full sm:w-auto px-8 py-3.5 bg-[#76FF03] hover:bg-[#68e000] text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-xl cursor-pointer"
+                className="w-full sm:w-auto px-8 py-3.5 bg-white hover:bg-neutral-200 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-xl cursor-pointer"
               >
                 Done
               </button>

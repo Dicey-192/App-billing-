@@ -6,6 +6,7 @@ export interface BulkReadingsViewProps {
   tenants: Tenant[];
   properties: Property[];
   activeMonth: string;
+  calendarSystem?: 'AD' | 'BS';
   onMonthChange?: (month: string) => void;
   onBack: () => void;
   onNavigateToTenants?: () => void;
@@ -30,6 +31,7 @@ export interface BulkReadingsViewProps {
       waterCharges: number;
       otherFees: number;
       openingBalance: number;
+      advanceAmount?: number;
       totalDue: number;
     }
   ) => any;
@@ -47,6 +49,7 @@ export const BulkReadingsView: React.FC<BulkReadingsViewProps> = (props) => {
       tenants={props.tenants}
       properties={props.properties}
       activeMonth={props.activeMonth}
+      calendarSystem={props.calendarSystem}
       onMonthChange={props.onMonthChange || (() => {})}
       onBack={props.onBack}
       onNavigateToTenants={props.onNavigateToTenants || props.onBack}
