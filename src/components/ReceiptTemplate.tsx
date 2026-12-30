@@ -38,45 +38,68 @@ export function formatMeterReadingSubtext(
   return `Prev: ${safePrev} \u2192 Curr: ${displayCurr} \u2022 ${displayUnits} Units @ ${formatRupee(rate)}/unit`;
 }
 
-export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
-  property,
-  tenant,
+// Deterministic 5-digit Invoice Number helper
+export function getReceiptId(tenantId: string, monthNameStr: string): string | number {
+  if (!tenantId || tenantId === 'sample') return '83329';
+  let hash = 0;
+  const str = tenantId + (monthNameStr || 'cycle');
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash << 5) - hash + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return Math.abs(hash % 90000) + 10000;
+}
+
+export interface ReceiptComputedData {
+  receiptId: string | number;
+  englishDateStr: string;
+  nepaliDateStr: string;
+  tenantName: string;
+  buildingRoomText: string;
+  billingPeriodText: string;
+  rentVal: number;
+  elecVal: number;
+  elecSubtext: string;
+  waterVal: number;
+  waterSubtext: string;
+  additionalCharges: number;
+  advanceVal: number;
+  currentSubtotal: number;
+  paidVal: number;
+  totalAmountDue: number;
+}
+
+export function computeReceiptData(
+  property: Property,
+  tenant: Tenant,
   month = 'CURRENT CYCLE',
-}) => {
+  cachedDates?: { englishDateStr: string; nepaliDateStr: string }
+): ReceiptComputedData {
   const billing = getTenantBillingDetails(tenant, property);
 
-  // Date of Issue
-  const today = new Date();
-  let nepaliDateStr = '';
-  try {
-    nepaliDateStr = new NepaliDate(today).format('YYYY-MM-DD');
-  } catch {
-    nepaliDateStr = '2083-03-06';
-  }
-  if (!nepaliDateStr) {
-    nepaliDateStr = '2083-03-06';
-  }
+  let nepaliDateStr = cachedDates?.nepaliDateStr || '';
+  let englishDateStr = cachedDates?.englishDateStr || '';
 
-  // Exact English Date: 25 Dec 2026
-  const day = today.getDate().toString().padStart(2, '0');
-  const monthName = today.toLocaleString('en-US', { month: 'short' });
-  const yearNum = today.getFullYear();
-  const englishDateStr = `${day} ${monthName} ${yearNum}`;
-
-  // Deterministic 5-digit Invoice Number helper
-  const getReceiptId = (tenantId: string, monthNameStr: string) => {
-    if (!tenantId || tenantId === 'sample') return '83329';
-    let hash = 0;
-    const str = tenantId + (monthNameStr || 'cycle');
-    for (let i = 0; i < str.length; i++) {
-      hash = (hash << 5) - hash + str.charCodeAt(i);
-      hash |= 0;
+  if (!nepaliDateStr || !englishDateStr) {
+    const today = new Date();
+    if (!nepaliDateStr) {
+      try {
+        nepaliDateStr = new NepaliDate(today).format('YYYY-MM-DD');
+      } catch {
+        nepaliDateStr = '2083-03-06';
+      }
+      if (!nepaliDateStr) nepaliDateStr = '2083-03-06';
     }
-    return Math.abs(hash % 90000) + 10000;
-  };
+    if (!englishDateStr) {
+      const day = today.getDate().toString().padStart(2, '0');
+      const monthName = today.toLocaleString('en-US', { month: 'short' });
+      const yearNum = today.getFullYear();
+      englishDateStr = `${day} ${monthName} ${yearNum}`;
+    }
+  }
+
   const receiptId = getReceiptId(tenant?.id, month);
 
-  // Meter Readings (display formatted safely without touching billing math)
   const prevElec = tenant?.prevElecReading ?? 0;
   const currElec = tenant?.currElecReading ?? 0;
   const elecUnits = billing.elecUnits ?? Math.max(0, currElec - prevElec);
@@ -87,42 +110,29 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
   const waterUnits = billing.waterUnits ?? Math.max(0, currWater - prevWater);
   const waterRate = property?.waterRate ?? 0;
 
-  // 1. Rent
   const rentVal = billing.baseRent ?? (tenant?.rent || 0);
-
-  // 2. Electricity Fee
   const elecVal = billing.electricityCharges ?? elecUnits * elecRate;
-
-  // 3. Water Fee
   const waterVal = billing.waterCharges ?? waterUnits * waterRate;
 
-  // 4. Additional Charges / Arrears
   const arrearsVal = billing.openingBalance ?? (tenant?.previousDues || 0);
   const otherVal = billing.otherFees ?? 0;
   const additionalCharges = arrearsVal + otherVal;
 
-  // 5. Advance / Prepaid Amount
   const advanceVal = billing.advance ?? (tenant?.advancePayment || 0);
 
-  // Current Cycle Subtotal (Rent + Electricity + Water + Additional Charges / Arrears - Advance)
   const computedSubtotal = rentVal + elecVal + waterVal + additionalCharges - advanceVal;
   const currentSubtotal =
     tenant?.manualOverrides?.totalDue !== undefined
       ? billing.outstanding
       : computedSubtotal;
 
-  // 6. Payment Received
   const paidVal = billing.paidAmount;
-
-  // 7. Total Amount Due (Current Cycle Subtotal - Payment Received)
   const totalAmountDue = Math.max(0, billing.remaining);
 
-  // Building & Room
   const propName = property?.name || 'Property';
   const roomNum = tenant?.roomNumber || 'N/A';
   const buildingRoomText = `${propName} \u2022 Room ${roomNum}`;
 
-  // Billing period
   const billingPeriodText =
     month && month !== 'Current Cycle' && month !== 'CURRENT CYCLE'
       ? month.toUpperCase()
@@ -130,6 +140,50 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
 
   const elecSubtext = formatMeterReadingSubtext(prevElec, currElec, elecUnits, elecRate);
   const waterSubtext = formatMeterReadingSubtext(prevWater, currWater, waterUnits, waterRate);
+
+  return {
+    receiptId,
+    englishDateStr,
+    nepaliDateStr,
+    tenantName: tenant?.name || 'Tenant',
+    buildingRoomText,
+    billingPeriodText,
+    rentVal,
+    elecVal,
+    elecSubtext,
+    waterVal,
+    waterSubtext,
+    additionalCharges,
+    advanceVal,
+    currentSubtotal,
+    paidVal,
+    totalAmountDue,
+  };
+}
+
+export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
+  property,
+  tenant,
+  month = 'CURRENT CYCLE',
+}) => {
+  const {
+    receiptId,
+    englishDateStr,
+    nepaliDateStr,
+    tenantName,
+    buildingRoomText,
+    billingPeriodText,
+    rentVal,
+    elecVal,
+    elecSubtext,
+    waterVal,
+    waterSubtext,
+    additionalCharges,
+    advanceVal,
+    currentSubtotal,
+    paidVal,
+    totalAmountDue,
+  } = computeReceiptData(property, tenant, month);
 
   const tabularStyle: React.CSSProperties = { fontVariantNumeric: 'tabular-nums' };
 

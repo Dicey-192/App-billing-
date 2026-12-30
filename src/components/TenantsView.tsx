@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Property, Tenant, PaymentRecord } from '../types';
 import { formatCurrency, getTenantBillingDetails, generateId, cn } from '../lib/utils';
 import { 
@@ -56,6 +56,180 @@ interface TenantsViewProps {
   calendarSystem?: string;
   pushToUndo?: () => void;
 }
+
+interface TenantLedgerRowProps {
+  tenant: Tenant;
+  property: Property | undefined;
+  isSelected: boolean;
+  isProcessing: boolean;
+  onOpen: (id: string) => void;
+  onToggleSelect: (id: string, e: React.MouseEvent) => void;
+  onRequestSettle: (tenant: Tenant) => void;
+  onDownloadReceipt?: (tenant: Tenant) => void;
+  onRemind: (tenant: Tenant) => void;
+}
+
+const TenantLedgerRow = React.memo<TenantLedgerRowProps>(({
+  tenant: t,
+  property: prop,
+  isSelected,
+  isProcessing,
+  onOpen,
+  onToggleSelect,
+  onRequestSettle,
+  onDownloadReceipt,
+  onRemind,
+}) => {
+  const b = prop ? getTenantBillingDetails(t, prop) : null;
+
+  const outstanding = b
+    ? (b.outstanding || b.totalDue)
+    : (t.manualOverrides?.totalDue !== undefined ? t.manualOverrides.totalDue : t.rent);
+  const paidAmount = b
+    ? b.paidAmount
+    : (t.manualOverrides?.paidAmount !== undefined ? t.manualOverrides.paidAmount : (t.paidAmount || 0));
+  const remaining = Math.max(0, outstanding - paidAmount);
+
+  const isPaid = remaining <= 0;
+  const isPartial = !isPaid && paidAmount > 0;
+  const isHighArrears = !isPaid && (remaining >= 5000 || (t.rent > 0 && remaining > t.rent));
+  const initials = t.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
+  const refLabel = t.whatsappNumber || (t as any).phone || prop?.name || '';
+
+  return (
+    <div
+      onClick={() => onOpen(t.id)}
+      className={cn(
+        "px-3.5 py-3 flex items-start sm:items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer hover:bg-white/[0.03]",
+        isSelected && "bg-white/[0.05]"
+      )}
+    >
+      <button
+        type="button"
+        onClick={(e) => onToggleSelect(t.id, e)}
+        className="p-1 -m-1 mt-2 sm:mt-0 shrink-0 cursor-pointer"
+        aria-label={`Select ${t.name}`}
+      >
+        <div className={cn(
+          "w-4 h-4 rounded border flex items-center justify-center transition-colors",
+          isSelected ? "bg-white border-white text-slate-950" : "border-white/25 bg-[#111113]"
+        )}>
+          {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+        </div>
+      </button>
+
+      <div className="w-9 h-9 rounded-full bg-white/10 text-white font-semibold text-xs uppercase flex items-center justify-center shrink-0">
+        {initials}
+      </div>
+
+      <div className="min-w-0 flex-1 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={cn(
+                "w-1.5 h-1.5 rounded-full shrink-0",
+                isPaid
+                  ? "bg-white"
+                  : isPartial
+                    ? "bg-[#A1A1AA]"
+                    : "bg-[#71717A]"
+              )}
+              aria-hidden="true"
+            />
+            <h4 className="font-semibold text-[14px] text-[#FAFAFA] leading-snug break-words">
+              {t.name}
+            </h4>
+          </div>
+          <p className="text-xs text-[#A1A1AA] leading-snug mt-0.5 break-words">
+            Room {t.roomNumber}
+            {refLabel ? ` • ${refLabel}` : ''}
+            {' • '}
+            <span className={cn(
+              isPaid
+                ? "text-[#FAFAFA] font-medium"
+                : isPartial
+                  ? "text-[#D4D4D8]"
+                  : "text-[#A1A1AA] font-medium"
+            )}>
+              {isPaid ? 'PAID' : isHighArrears ? 'High arrears' : isPartial ? 'Partial' : 'Overdue'}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:flex-col sm:items-end sm:gap-0.5">
+            <span className="text-sm sm:text-base font-bold font-mono tabular-nums leading-tight whitespace-nowrap text-[#FAFAFA]">
+              {formatCurrency(remaining)}
+            </span>
+            {paidAmount > 0 && (
+              <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] leading-tight whitespace-nowrap">
+                Paid {formatCurrency(paidAmount)}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            {!isPaid && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestSettle(t);
+                }}
+                className="mr-1 px-2 py-1 bg-white/10 hover:bg-white/20 border border-white/25 rounded-md text-[10px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+                title={`Full Settlement for ${t.name}`}
+              >
+                Full Settlement
+              </button>
+            )}
+            {onDownloadReceipt && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDownloadReceipt(t);
+                }}
+                disabled={isProcessing}
+                className="w-7 h-7 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                title="Download Receipt"
+                aria-label="Download Receipt"
+              >
+                {isProcessing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemind(t);
+              }}
+              className="w-7 h-7 rounded-lg hover:bg-white/15 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              title="WhatsApp Reminder"
+              aria-label="WhatsApp Reminder"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(t.id);
+              }}
+              className="w-6 h-7 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              title="Open Tenant"
+              aria-label="Open Tenant"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 export const TenantsView: React.FC<TenantsViewProps> = ({
   tenants,
@@ -333,8 +507,8 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
     return count;
   }, [selectedPropertyId, statusFilter]);
 
-  // Multiselect toggle helper
-  const toggleSelection = (id: string, e: React.MouseEvent) => {
+  // Multiselect toggle helper (memoized for React.memo rows)
+  const toggleSelection = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     const next = new Set(selectedTenantIds);
     if (next.has(id)) {
@@ -343,7 +517,11 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
       next.add(id);
     }
     setSelectedTenantIds(next);
-  };
+  }, [selectedTenantIds, setSelectedTenantIds]);
+
+  const handleSingleSettle = useCallback((tenant: Tenant) => {
+    requestFullSettlement([tenant]);
+  }, [properties]);
 
   // Quick chips count computation
   const quickChipCounts = useMemo(() => {
@@ -961,163 +1139,20 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
         ) : (
           <div className="divide-y divide-white/[0.08]">
             {filteredTenants.map((t) => {
-              const isSelected = selectedTenantIds.has(t.id);
               const prop = properties.find(p => p.id === t.propertyId);
-              const b = prop ? getTenantBillingDetails(t, prop) : null;
-
-              // Locked billing formula: Remaining = Outstanding - Paid
-              const outstanding = b
-                ? (b.outstanding || b.totalDue)
-                : (t.manualOverrides?.totalDue !== undefined ? t.manualOverrides.totalDue : t.rent);
-              const paidAmount = b
-                ? b.paidAmount
-                : (t.manualOverrides?.paidAmount !== undefined ? t.manualOverrides.paidAmount : (t.paidAmount || 0));
-              const remaining = Math.max(0, outstanding - paidAmount);
-
-              const isPaid = remaining <= 0;
-              const isPartial = !isPaid && paidAmount > 0;
-              const isHighArrears = !isPaid && (remaining >= 5000 || (t.rent > 0 && remaining > t.rent));
-              const initials = t.name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
-              const refLabel = t.whatsappNumber || (t as any).phone || prop?.name || '';
-
               return (
-                <div
+                <TenantLedgerRow
                   key={t.id}
-                  onClick={() => updateViewingTenantId(t.id)}
-                  className={cn(
-                    "px-3.5 py-3 flex items-start sm:items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer hover:bg-white/[0.03]",
-                    isSelected && "bg-white/[0.05]"
-                  )}
-                >
-                  {/* Selection Checkbox */}
-                  <button
-                    type="button"
-                    onClick={(e) => toggleSelection(t.id, e)}
-                    className="p-1 -m-1 mt-2 sm:mt-0 shrink-0 cursor-pointer"
-                    aria-label={`Select ${t.name}`}
-                  >
-                    <div className={cn(
-                      "w-4 h-4 rounded border flex items-center justify-center transition-colors",
-                      isSelected ? "bg-white border-white text-slate-950" : "border-white/25 bg-[#111113]"
-                    )}>
-                      {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                    </div>
-                  </button>
-
-                  {/* Compact Initials Avatar (36px) */}
-                  <div className="w-9 h-9 rounded-full bg-white/10 text-white font-semibold text-xs uppercase flex items-center justify-center shrink-0">
-                    {initials}
-                  </div>
-
-                  {/* Two-row compact layout on mobile so tenant name is NEVER crushed to one letter */}
-                  <div className="min-w-0 flex-1 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                    {/* Name + Room/Ref + Status */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={cn(
-                            "w-1.5 h-1.5 rounded-full shrink-0",
-                            isPaid
-                              ? "bg-white"
-                              : isPartial
-                                ? "bg-[#A1A1AA]"
-                                : "bg-[#71717A]"
-                          )}
-                          aria-hidden="true"
-                        />
-                        <h4 className="font-semibold text-[14px] text-[#FAFAFA] leading-snug break-words">
-                          {t.name}
-                        </h4>
-                      </div>
-                      <p className="text-xs text-[#A1A1AA] leading-snug mt-0.5 break-words">
-                        Room {t.roomNumber}
-                        {refLabel ? ` • ${refLabel}` : ''}
-                        {' • '}
-                        <span className={cn(
-                          isPaid
-                            ? "text-[#FAFAFA] font-medium"
-                            : isPartial
-                              ? "text-[#D4D4D8]"
-                              : "text-[#A1A1AA] font-medium"
-                        )}>
-                          {isPaid ? 'PAID' : isHighArrears ? 'High arrears' : isPartial ? 'Partial' : 'Overdue'}
-                        </span>
-                      </p>
-                    </div>
-
-                    {/* Balance + Compact Row Actions */}
-                    <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3 shrink-0">
-                      <div className="flex items-center gap-2 sm:flex-col sm:items-end sm:gap-0.5">
-                        <span className="text-sm sm:text-base font-bold font-mono tabular-nums leading-tight whitespace-nowrap text-[#FAFAFA]">
-                          {formatCurrency(remaining)}
-                        </span>
-                        {paidAmount > 0 && (
-                          <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA] leading-tight whitespace-nowrap">
-                            Paid {formatCurrency(paidAmount)}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        {!isPaid && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              requestFullSettlement([t]);
-                            }}
-                            className="mr-1 px-2 py-1 bg-white/10 hover:bg-white/20 border border-white/25 rounded-md text-[10px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
-                            title={`Full Settlement for ${t.name}`}
-                          >
-                            Full Settlement
-                          </button>
-                        )}
-                        {downloadReceipt && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              downloadReceipt(t);
-                            }}
-                            disabled={processingId === t.id}
-                            className="w-7 h-7 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                            title="Download Receipt"
-                            aria-label="Download Receipt"
-                          >
-                            {processingId === t.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                            ) : (
-                              <FileText className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        )}
-
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            shareViaWhatsApp(t);
-                          }}
-                          className="w-7 h-7 rounded-lg hover:bg-white/15 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                          title="WhatsApp Reminder"
-                          aria-label="WhatsApp Reminder"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateViewingTenantId(t.id);
-                          }}
-                          className="w-6 h-7 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                          title="Open Tenant"
-                          aria-label="Open Tenant"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                  tenant={t}
+                  property={prop}
+                  isSelected={selectedTenantIds.has(t.id)}
+                  isProcessing={processingId === t.id}
+                  onOpen={updateViewingTenantId}
+                  onToggleSelect={toggleSelection}
+                  onRequestSettle={handleSingleSettle}
+                  onDownloadReceipt={downloadReceipt}
+                  onRemind={shareViaWhatsApp}
+                />
               );
             })}
           </div>

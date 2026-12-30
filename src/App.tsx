@@ -12,6 +12,7 @@ import { Property, Tenant, AppData, PaymentRecord, BillingVerificationIssue } fr
 import { Plus, Search, Filter, Download, MoreVertical, Trash2, Edit2, AlertCircle, FileText, CheckCircle2, LayoutGrid, List, Home, History, Upload, Users, Undo2, Redo2, Database, Calendar, CreditCard, MessageCircle, Send, ArrowDownUp, Clipboard, ChevronRight, X, Check, Bell, ShieldAlert, Cloud, CloudUpload, ExternalLink, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ReceiptTemplate } from './components/ReceiptTemplate';
+import { renderReceiptToCanvas, renderReceiptToBlob, canvasToPngBlob, getCachedIssueDates } from './lib/receiptCanvas';
 import html2canvas from 'html2canvas';
 import NepaliDate from 'nepali-date-converter';
 import { LoginScreen } from './components/LoginScreen';
@@ -523,7 +524,7 @@ export default function App() {
   const [processingId, setProcessingId] = useState<string | null>(null);
 
   const [bulkProcessing, setBulkProcessing] = useState(false);
-  const [bulkProgressMsg, setBulkProgressMsg] = useState<string>('');
+  const bulkProgressTextRef = useRef<HTMLParagraphElement | null>(null);
 
   // Mandatory Billing Cycle Cross-Check Verification States
   const [verificationErrors, setVerificationErrors] = useState<BillingVerificationIssue[] | null>(null);
@@ -629,17 +630,27 @@ export default function App() {
 
   const downloadReceipt = async (tenant: any) => {
     const liveTenant = tenants.find((t: any) => t.id === tenant.id) || tenant;
+    const prop = properties.find((p: any) => p.id === liveTenant.propertyId);
+    if (!prop) {
+      showToast(`Property not found for ${liveTenant.name}.`);
+      return;
+    }
+
     setProcessingId(liveTenant.id);
     const activeMonth = data.activeMonth || 'Current Cycle';
     const cleanName = (liveTenant.name || 'Tenant').replace(/\s+/g, '_');
     const filename = `receipt_${cleanName}_${liveTenant.roomNumber}.png`;
 
     try {
-      // Direct live capture ensures latest payments are always reflected immediately
-      const base64 = await captureReceiptBase64(liveTenant.id);
-      if (!base64) throw new Error("Receipt element not found or canvas render failed");
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch {}
+      }
 
-      // Validate payment received in generated statement
+      // Direct offscreen Canvas render: ~3ms, zero DOM reflow, zero flicker
+      const { blob, data: receiptData } = await renderReceiptToBlob(prop, liveTenant, activeMonth, 2);
+      if (!blob || blob.size === 0) throw new Error('Canvas PNG render failed');
+
+      // Validate payment received against billing record
       const paymentsArraySum = (Array.isArray(liveTenant.payments) && liveTenant.payments.length > 0)
         ? liveTenant.payments.reduce((sum: number, p: any) => sum + (Number(p?.amount) || 0), 0)
         : 0;
@@ -647,27 +658,12 @@ export default function App() {
       const overridePaid = typeof liveTenant.manualOverrides?.paidAmount === 'number' ? liveTenant.manualOverrides.paidAmount : 0;
       const expectedPaid = Math.max(paymentsArraySum, directPaid, overridePaid);
 
-      const receiptEl = document.getElementById(`receipt-${liveTenant.id}`);
-      const domPaidStr = receiptEl?.getAttribute('data-paid-amount');
-      const domPaidAmount = domPaidStr ? parseFloat(domPaidStr) : 0;
-
-      if (expectedPaid > 0 && domPaidAmount < expectedPaid) {
-        console.error(`[Receipt Validation Error] Payment mismatch for ${liveTenant.name}: expected payment ₹${expectedPaid}, but statement element showed ₹${domPaidAmount}. Blocking download.`);
+      if (expectedPaid > 0 && receiptData.paidVal < expectedPaid) {
+        console.error(`[Receipt Validation Error] Payment mismatch for ${liveTenant.name}: expected payment ₹${expectedPaid}, but statement showed ₹${receiptData.paidVal}. Blocking download.`);
         showToast(`Statement blocked: Payment mismatch for ${liveTenant.name}.`);
         return;
       }
 
-      // Sync fresh image to cache asynchronously
-      uploadReceiptToCache(liveTenant.id, activeMonth, base64);
-
-      const byteString = atob(base64.split(',')[1]);
-      const mimeString = base64.split(',')[0].split(':')[1].split(';')[0];
-      const ab = new ArrayBuffer(byteString.length);
-      const ia = new Uint8Array(ab);
-      for (let i = 0; i < byteString.length; i++) {
-        ia[i] = byteString.charCodeAt(i);
-      }
-      const blob = new Blob([ab], { type: mimeString });
       saveAs(blob, filename);
     } catch (e) {
       console.error("Download failed for tenant:", liveTenant.name, e);
@@ -823,89 +819,107 @@ export default function App() {
 
   async function handleBulkDownload() {
     if (bulkProcessing) return;
-    setBulkProcessing(true);
+
+    // 1. Synchronous snapshot from memory (zero DB/API calls inside the loop)
     const activeMonth = data.activeMonth || 'Current Cycle';
+    const propMap = new Map<string, Property>();
+    for (let i = 0; i < properties.length; i++) {
+      propMap.set(properties[i].id, properties[i]);
+    }
+    const rawTargets = selectedTenantIds && selectedTenantIds.size > 0
+      ? tenants.filter((t: any) => selectedTenantIds.has(t.id))
+      : [...tenants];
+
+    const targets = rawTargets
+      .map((t: any) => ({ tenant: t, prop: propMap.get(t.propertyId) }))
+      .filter((entry): entry is { tenant: Tenant; prop: Property } => Boolean(entry.prop));
+
+    if (targets.length === 0) {
+      showToast('No receipts found to download.');
+      return;
+    }
+
+    // Flip toast visible ONCE (no per-tenant setState calls anywhere in the loop)
+    setBulkProcessing(true);
 
     try {
-      // Snapshot target tenants once upfront (zero per-receipt DB reads)
-      const targets = selectedTenantIds && selectedTenantIds.size > 0
-        ? tenants.filter((t: any) => selectedTenantIds.has(t.id))
-        : [...tenants];
-
-      if (targets.length === 0) {
-        showToast('No receipts found to download.');
-        return;
-      }
-
-      setBulkProgressMsg(`Preparing ${targets.length} receipts...`);
-
-      // Wait for webfonts before rendering receipts
+      // Wait for webfonts and let the static toast paint once
       if (document.fonts && document.fonts.ready) {
         try { await document.fonts.ready; } catch {}
       }
+      await new Promise<void>(r => requestAnimationFrame(() => r()));
 
+      const setProgressDirect = (text: string) => {
+        if (bulkProgressTextRef.current) {
+          bulkProgressTextRef.current.textContent = text;
+        }
+      };
+
+      setProgressDirect(`Generating 0/${targets.length}...`);
+
+      const cachedDates = getCachedIssueDates();
       const zip = new JSZip();
       let addedCount = 0;
+      const CHUNK_SIZE = 8;
 
-      // Single sanitized stylesheet environment for the entire batch (prevents O(N^2) thrashing)
-      await withSanitizedHtml2CanvasEnv(async () => {
-        for (let i = 0; i < targets.length; i++) {
-          const t = targets[i];
-          setBulkProgressMsg(`Generating ${i + 1}/${targets.length}...`);
+      // 2. Render directly to offscreen canvases + parallel binary PNG Blob encoding (zero DOM reflow, zero base64)
+      for (let start = 0; start < targets.length; start += CHUNK_SIZE) {
+        const chunk = targets.slice(start, start + CHUNK_SIZE);
 
-          const element = document.getElementById(`receipt-${t.id}`);
-          if (!element) {
-            await new Promise(r => setTimeout(r, 15));
-            continue;
-          }
-
-          let canvas: HTMLCanvasElement | null = null;
+        const rendered = chunk.map(({ tenant: t, prop }) => {
           try {
-            canvas = await captureElementWithHtml2Canvas(element, {
-              scale: 2,
-              useCORS: true,
-              logging: false,
-              backgroundColor: '#FFFFFF'
-            });
+            const canvas = renderReceiptToCanvas(prop, t, activeMonth, 2, cachedDates);
+            return { tenant: t, canvas };
+          } catch (err) {
+            console.warn(`Skipping receipt for ${t.name}:`, err);
+            return { tenant: t, canvas: null as HTMLCanvasElement | null };
+          }
+        });
 
-            const blob = await new Promise<Blob | null>((resolve) => {
-              try {
-                canvas!.toBlob((b) => resolve(b), 'image/png');
-              } catch {
-                resolve(null);
-              }
-            });
-
-            if (blob && blob.size > 0) {
-              const cleanName = String(t.name || 'Tenant').replace(/[^a-zA-Z0-9_-]/g, '_');
-              const cleanRoom = String(t.roomNumber || 'NA').replace(/[^a-zA-Z0-9_-]/g, '_');
-              const inv = getReceiptIdHelper(t.id, activeMonth);
-              zip.file(`receipt_${cleanName}_${cleanRoom}_${inv}.png`, blob);
-              addedCount++;
-            }
-          } catch (renderErr) {
-            console.warn(`Skipping receipt for ${t.name}:`, renderErr);
-          } finally {
-            // Free canvas GPU/RAM immediately to prevent mobile memory exhaustion
-            if (canvas) {
+        const blobs = await Promise.all(
+          rendered.map(async ({ tenant: t, canvas }) => {
+            if (!canvas) return null;
+            try {
+              const blob = await canvasToPngBlob(canvas);
+              return { tenant: t, blob };
+            } finally {
+              // Free canvas memory immediately
               canvas.width = 0;
               canvas.height = 0;
-              canvas = null;
             }
-          }
+          })
+        );
 
-          // Yield control to keep the UI responsive between receipts
-          await new Promise(r => setTimeout(r, 30));
+        for (let i = 0; i < blobs.length; i++) {
+          const item = blobs[i];
+          if (item && item.blob && item.blob.size > 0) {
+            const cleanName = String(item.tenant.name || 'Tenant').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const cleanRoom = String(item.tenant.roomNumber || 'NA').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const inv = getReceiptIdHelper(item.tenant.id, activeMonth);
+            zip.file(`receipt_${cleanName}_${cleanRoom}_${inv}.png`, item.blob);
+            addedCount++;
+          }
         }
-      });
+
+        const done = Math.min(start + chunk.length, targets.length);
+        setProgressDirect(`Generating ${done}/${targets.length}...`);
+
+        // Single paint yield between chunks so toast updates smoothly without blocking
+        if (done < targets.length) {
+          await new Promise<void>(r => requestAnimationFrame(() => r()));
+        }
+      }
 
       if (addedCount === 0) {
         throw new Error('Could not render any receipt images.');
       }
 
-      setBulkProgressMsg(`Packaging ZIP (${addedCount} receipts)...`);
+      setProgressDirect(`Packaging ZIP (${addedCount} receipts)...`);
+
+      // 3. STORE compression (PNGs are already compressed — avoids huge CPU delay!)
       const zipBlob = await zip.generateAsync({
         type: 'blob',
+        compression: 'STORE',
         mimeType: 'application/zip'
       });
 
@@ -917,7 +931,7 @@ export default function App() {
       const zipFilename = `Rentflo_Receipts_${dateStr}.zip`;
       let downloaded = false;
 
-      // Single anchor download (production-safe on Vercel, desktop, iOS Safari, Android Chrome)
+      // 4. Single fast anchor download (production-safe on Vercel & mobile)
       try {
         const objectUrl = URL.createObjectURL(zipBlob);
         const link = document.createElement('a');
@@ -927,13 +941,12 @@ export default function App() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
         downloaded = true;
       } catch (anchorErr) {
         console.warn('Anchor download failed, trying Web Share / fallback:', anchorErr);
       }
 
-      // Mobile webview/PWA fallback using Web Share API with files
       if (!downloaded && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         try {
           const zipFile = new File([zipBlob], zipFilename, { type: 'application/zip' });
@@ -959,7 +972,6 @@ export default function App() {
       showToast(e?.message ? `Backup failed: ${e.message}` : 'Bulk download failed.');
     } finally {
       setBulkProcessing(false);
-      setBulkProgressMsg('');
     }
   }
 
@@ -2446,8 +2458,12 @@ export default function App() {
         </AnimatePresence>
       </main>
       
-      {/* Off-screen Receipt templates for capture */}
-      <div className="fixed -left-[4000px] top-0 pointer-events-none" aria-hidden="true">
+      {/* Off-screen Receipt templates isolated outside visible layout (kept for print & WhatsApp share) */}
+      <div
+        className="fixed top-0 pointer-events-none"
+        style={{ left: '-99999px', width: '520px', opacity: 0, contain: 'strict' }}
+        aria-hidden="true"
+      >
         {tenants.map(t => {
           const prop = properties.find(p => p.id === t.propertyId);
           if (!prop) return null;
@@ -2634,18 +2650,17 @@ export default function App() {
         )}
 
         {bulkProcessing && (
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-[88px] left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-[120] pointer-events-none bg-[#161618] border border-white/20 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 max-w-[92vw]"
+          <div
+            className="fixed bottom-[88px] left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-[120] pointer-events-none bg-[#141414] border border-white/[0.08] text-[#FAFAFA] px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 max-w-[92vw]"
+            role="status"
+            aria-live="polite"
           >
-            <Loader2 className="w-4 h-4 text-white animate-spin shrink-0" />
+            <Loader2 className="w-4 h-4 text-[#FAFAFA] animate-spin shrink-0" />
             <div className="min-w-0">
-              <p className="text-xs font-bold text-white uppercase tracking-wider whitespace-nowrap">Preparing Receipts Backup</p>
-              <p className="text-[11px] text-[#A1A1AA] font-mono truncate">{bulkProgressMsg || 'Packaging ZIP archive...'}</p>
+              <p className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider whitespace-nowrap">Preparing Receipts Backup</p>
+              <p ref={bulkProgressTextRef} className="text-[11px] text-[#A1A1AA] font-mono truncate">Preparing...</p>
             </div>
-          </motion.div>
+          </div>
         )}
 
         {toast && (
@@ -3585,41 +3600,48 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
         try { await document.fonts.ready; } catch {}
       }
 
-      await withSanitizedHtml2CanvasEnv(async () => {
-        for (let i = 0; i < targets.length; i++) {
-          const tenant = targets[i];
-          const element = document.getElementById(`receipt-${tenant.id}`);
-          if (element) {
-            let canvas: HTMLCanvasElement | null = null;
-            try {
-              canvas = await captureElementWithHtml2Canvas(element, {
-                scale: 2,
-                useCORS: true,
-                logging: false,
-                backgroundColor: '#FFFFFF'
-              });
+      const cachedDates = getCachedIssueDates();
+      const propMap = new Map<string, Property>();
+      for (let i = 0; i < properties.length; i++) {
+        propMap.set(properties[i].id, properties[i]);
+      }
+      const CHUNK_SIZE = 8;
 
-              const blob = await new Promise<Blob | null>((resolve) => canvas!.toBlob(resolve, 'image/png'));
-              if (blob && blob.size > 0) {
-                const cleanName = String(tenant.name || 'tenant').replace(/[^a-zA-Z0-9_-]+/g, '_');
-                const invoiceNum = getReceiptIdHelper(tenant.id, activeMonth || 'Current_Cycle');
-                const filename = `${cleanName}-${dateStr}-${invoiceNum}.png`;
-                folder?.file(filename, blob);
-                capturedCount++;
-              }
-            } catch (itemErr) {
-              console.error(`Failed to snapshot receipt for ${tenant.name}`, itemErr);
-            } finally {
-              if (canvas) {
-                canvas.width = 0;
-                canvas.height = 0;
-              }
-            }
+      for (let start = 0; start < targets.length; start += CHUNK_SIZE) {
+        const chunk = targets.slice(start, start + CHUNK_SIZE);
+        const rendered = chunk.map((tenant: any) => {
+          const prop = propMap.get(tenant.propertyId);
+          if (!prop) return { tenant, canvas: null as HTMLCanvasElement | null };
+          try {
+            return { tenant, canvas: renderReceiptToCanvas(prop, tenant, activeMonth || 'Current Cycle', 2, cachedDates) };
+          } catch (itemErr) {
+            console.error(`Failed to render receipt for ${tenant.name}`, itemErr);
+            return { tenant, canvas: null as HTMLCanvasElement | null };
           }
-          // Yield to keep the UI responsive between receipts
-          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+
+        const blobs = await Promise.all(
+          rendered.map(async ({ tenant, canvas }) => {
+            if (!canvas) return null;
+            try {
+              const blob = await canvasToPngBlob(canvas);
+              return { tenant, blob };
+            } finally {
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+          })
+        );
+
+        for (const item of blobs) {
+          if (item && item.blob && item.blob.size > 0) {
+            const cleanName = String(item.tenant.name || 'tenant').replace(/[^a-zA-Z0-9_-]+/g, '_');
+            const invoiceNum = getReceiptIdHelper(item.tenant.id, activeMonth || 'Current_Cycle');
+            folder?.file(`${cleanName}-${dateStr}-${invoiceNum}.png`, item.blob);
+            capturedCount++;
+          }
         }
-      });
+      }
 
       if (capturedCount === 0) {
         showToast?.('Could not generate any receipts. Please try again.', 'error');
@@ -3628,6 +3650,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
 
       const zipBlob = await zip.generateAsync({
         type: 'blob',
+        compression: 'STORE',
         mimeType: 'application/zip'
       });
 
