@@ -180,12 +180,12 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 text-left pb-8">
+    <div className="space-y-4 text-left pb-[110px]">
       {/* Primary CTA at top (no duplicate heading since top bar displays Payments Ledger) */}
       <div className="flex justify-end">
         <button
           onClick={() => setPaymentModal({ open: true })}
-          className="w-full sm:w-auto h-10 px-4 bg-white hover:bg-neutral-200 text-[#050505] font-bold text-xs tracking-wide rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+          className="w-full sm:w-auto h-10 px-4 bg-white hover:bg-neutral-200 text-[#0A0A0A] font-bold text-xs tracking-wide rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
         >
           <CreditCard className="w-4 h-4" />
           <span>Collect New Payment</span>
@@ -194,31 +194,31 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
       {/* Compact 2x2 Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
+        <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] min-w-0">
           <span className="text-xs text-[#A1A1AA] font-medium block">Today's Collection</span>
-          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-[#FAFAFA] font-mono tabular-nums mt-1 whitespace-nowrap">
             {formatCompactSummaryCurrency(stats.todayCollection)}
           </p>
         </div>
 
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
+        <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] min-w-0">
           <span className="text-xs text-[#A1A1AA] font-medium block">Pending Payments</span>
-          <p className={`text-[clamp(15px,4.2vw,20px)] font-bold font-mono tabular-nums mt-1 whitespace-nowrap ${stats.pendingPayments > 0 ? 'text-rose-400' : 'text-white'}`}>
+          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-[#FAFAFA] font-mono tabular-nums mt-1 whitespace-nowrap">
             {formatCompactSummaryCurrency(stats.pendingPayments)}
           </p>
         </div>
 
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
+        <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] min-w-0">
           <span className="text-xs text-[#A1A1AA] font-medium block">Monthly Collection</span>
-          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+          <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-[#FAFAFA] font-mono tabular-nums mt-1 whitespace-nowrap">
             {formatCompactSummaryCurrency(stats.totalCollectedThisMonth)}
           </p>
         </div>
 
-        <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] flex flex-col justify-between min-w-0">
+        <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-[#A1A1AA] font-medium whitespace-nowrap">Efficiency</span>
-            <span className="font-mono font-bold text-white tabular-nums shrink-0">{stats.collectionRatio}%</span>
+            <span className="font-mono font-bold text-[#FAFAFA] tabular-nums shrink-0">{stats.collectionRatio}%</span>
           </div>
           <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-2.5">
             <div
@@ -238,7 +238,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search tenant or room number in ledger..."
-            className="w-full h-10 bg-[#161618] border border-[#2C2C2E] focus:border-white/30 rounded-xl pl-10 pr-3 text-xs text-white placeholder-[#A1A1AA] focus:outline-none transition-colors"
+            className="w-full h-10 bg-[#141414] border border-white/[0.08] focus:border-white/30 rounded-xl pl-10 pr-3 text-xs text-[#FAFAFA] placeholder-[#71717A] focus:outline-none transition-colors"
           />
         </div>
 
@@ -246,7 +246,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
           <select
             value={selectedPropertyId}
             onChange={(e) => setSelectedPropertyId(e.target.value)}
-            className="h-10 bg-[#161618] border border-[#2C2C2E] rounded-xl px-3 text-xs text-white focus:outline-none focus:border-white/30 cursor-pointer flex-1 sm:flex-none"
+            className="h-10 bg-[#141414] border border-white/[0.08] rounded-xl px-3 text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 cursor-pointer flex-1 sm:flex-none"
           >
             <option value="all">All Properties</option>
             {properties.map(p => (
@@ -257,7 +257,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'date' | 'amount')}
-            className="h-10 bg-[#161618] border border-[#2C2C2E] rounded-xl px-3 text-xs text-white focus:outline-none focus:border-white/30 cursor-pointer flex-1 sm:flex-none"
+            className="h-10 bg-[#141414] border border-white/[0.08] rounded-xl px-3 text-xs text-[#FAFAFA] focus:outline-none focus:border-white/30 cursor-pointer flex-1 sm:flex-none"
           >
             <option value="date">Sort by Date</option>
             <option value="amount">Sort by Amount</option>
@@ -266,24 +266,24 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
       </div>
 
       {/* Transaction List */}
-      <div className="bg-[#161618] rounded-xl border border-[#2C2C2E] overflow-hidden">
+      <div className="bg-[#141414] rounded-xl border border-white/[0.08] overflow-hidden">
         {filteredPayments.length === 0 ? (
           <div className="text-center py-10 px-4 text-[#A1A1AA]">
             <AlertCircle className="w-6 h-6 mx-auto opacity-40 mb-2" />
-            <p className="text-sm font-medium text-white">No payments recorded</p>
-            <p className="text-xs text-[#A1A1AA] mt-0.5">Collect a payment to see it here.</p>
+            <p className="text-sm font-medium text-[#FAFAFA]">No payments recorded</p>
+            <p className="text-xs text-[#71717A] mt-0.5">Collect a payment to see it here.</p>
           </div>
         ) : (
-          <div className="divide-y divide-[#2C2C2E]">
+          <div className="divide-y divide-white/[0.08]">
             {filteredPayments.map((p) => (
               <div
                 key={p.id}
                 className="px-3.5 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 hover:bg-white/[0.02] transition-colors"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm text-white leading-snug">{p.tenantName}</p>
+                  <p className="font-semibold text-sm text-[#FAFAFA] leading-snug break-words">{p.tenantName}</p>
                   <p className="text-xs text-[#A1A1AA] leading-snug mt-0.5 break-words">
-                    {p.roomNumber} · {p.propertyName} · {p.paymentMethod}
+                    R{p.roomNumber} · {p.propertyName} · {p.paymentMethod}
                     {p.notes ? ` · ${p.notes}` : ''}
                   </p>
                 </div>
@@ -316,7 +316,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                     )}
                     <button
                       onClick={() => handleRefund(p.id, p.tenantId, p.tenantName, p.amount)}
-                      className="w-7 h-7 hover:bg-rose-500/15 text-[#A1A1AA] hover:text-rose-400 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-7 h-7 hover:bg-[#F87171]/15 text-[#A1A1AA] hover:text-[#F87171] rounded-lg flex items-center justify-center transition-colors cursor-pointer"
                       title="Refund / Void Payment"
                       aria-label="Refund / Void Payment"
                     >

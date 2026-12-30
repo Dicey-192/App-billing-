@@ -75,7 +75,7 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
   return (
     <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md select-none">
       {/* Floating Pill Bottom Navigation Dock */}
-      <div className="relative bg-[#181818]/95 backdrop-blur-2xl border border-[#2C2C2E] rounded-full px-2 py-1 flex items-center justify-between gap-1 shadow-[0_14px_32px_rgba(0,0,0,0.85)]">
+      <div className="relative bg-[#141414]/95 backdrop-blur-2xl border border-white/[0.08] rounded-full px-2 py-1 flex items-center justify-between gap-1 shadow-[0_14px_32px_rgba(0,0,0,0.85)]">
         
         {items.map((item) => {
           if (item.isPlaceholder) {
@@ -104,7 +104,7 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
               <span className="relative z-10 flex items-center justify-center w-5 h-5">
                 <item.icon className={cn("w-5 h-5 stroke-[1.85]", active ? "text-white" : "text-[#A1A1AA] group-hover:text-white transition-colors")} />
                 {item.id === 'tenants' && hasOverdueAlert && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-[#181818]" />
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-white rounded-full ring-2 ring-[#141414]" />
                 )}
               </span>
 
@@ -126,7 +126,7 @@ export const Sidebar: React.FC<NavigationProps> = ({ currentView, setView, hasOv
             whileTap={{ scale: 0.95 }}
             initial={{ y: -10 }}
             onClick={() => onFabClick(currentView)}
-            className="w-12 h-12 rounded-full bg-white text-[#050505] flex items-center justify-center shadow-[0_8px_20px_rgba(255,255,255,0.28)] hover:bg-neutral-200 transition-colors cursor-pointer"
+            className="w-12 h-12 rounded-full bg-white text-[#0A0A0A] flex items-center justify-center shadow-[0_8px_20px_rgba(255,255,255,0.22)] hover:bg-neutral-200 transition-colors cursor-pointer"
             title={fab.tooltip}
             aria-label={fab.tooltip}
           >

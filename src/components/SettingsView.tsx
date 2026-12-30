@@ -297,7 +297,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 text-left pb-12">
+    <div className="space-y-5 text-left pb-[110px]">
 
       {/* Spacing & Layout for Settings Section Switcher */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -801,7 +801,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex items-center justify-between p-3 bg-white/[0.02] border border-white/5 rounded-xl text-[10px] gap-2">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className={`w-2 h-2 rounded-full ${isSimulatedCloud ? 'bg-amber-500 animate-pulse' : 'bg-neutral-600'}`} />
+                      <span className={`w-2 h-2 rounded-full ${isSimulatedCloud ? 'bg-white' : 'bg-neutral-600'}`} />
                       <span className="text-white font-bold uppercase text-[9px]">Simulated Cloud (Demo Mode)</span>
                     </div>
                     <p className="text-[8px] text-[#A3A3A3] mt-0.5">Use a local simulated drive inside the iframe sandbox to completely test cloud backups.</p>
@@ -810,7 +810,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => setIsSimulatedCloud?.(!isSimulatedCloud)}
                     className={`px-2 py-1 font-mono font-black text-[8px] uppercase tracking-wider rounded-lg transition-all cursor-pointer flex-shrink-0 ${
                       isSimulatedCloud 
-                        ? 'bg-amber-500 text-slate-950 hover:bg-amber-400 font-bold' 
+                        ? 'bg-white text-[#0A0A0A] hover:bg-neutral-200 font-bold' 
                         : 'bg-white/5 hover:bg-white/10 text-white'
                     }`}
                   >
@@ -820,23 +820,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 {/* Connection Error Banner */}
                 {googleAuthError && (
-                  <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl space-y-2 text-xs">
+                  <div className="p-3 bg-[#F87171]/10 border border-[#F87171]/20 text-[#F87171] rounded-xl space-y-2 text-xs">
                     <div className="flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-500 mt-0.5" />
+                      <AlertCircle className="w-4 h-4 flex-shrink-0 text-[#F87171] mt-0.5" />
                       <div>
                         <p className="font-bold text-[10px] uppercase tracking-wider">Google Connection Issue</p>
-                        <p className="text-[10px] mt-0.5 leading-relaxed text-red-400/80">{googleAuthError}</p>
+                        <p className="text-[10px] mt-0.5 leading-relaxed text-[#F87171]/80">{googleAuthError}</p>
                       </div>
                     </div>
                     {!isSimulatedCloud && (
-                      <div className="flex items-center gap-2 pt-1.5 border-t border-red-500/10">
-                        <span className="text-[9px] text-[#A3A3A3] uppercase">Blocked by sandbox?</span>
+                      <div className="flex items-center gap-2 pt-1.5 border-t border-white/[0.08]">
+                        <span className="text-[9px] text-[#A1A1AA] uppercase">Blocked by sandbox?</span>
                         <button
                           onClick={() => {
                             setIsSimulatedCloud?.(true);
                             setGoogleAuthError(null);
                           }}
-                          className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/20 text-amber-400 font-mono font-bold text-[8px] uppercase tracking-wider rounded cursor-pointer"
+                          className="px-2 py-0.5 bg-white/10 hover:bg-white/20 border border-white/20 text-[#FAFAFA] font-mono font-bold text-[8px] uppercase tracking-wider rounded cursor-pointer"
                         >
                           Enable Simulated Sandbox
                         </button>
@@ -1031,7 +1031,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         disabled={!jsonBackupString.trim()}
                         className="w-full py-2 bg-[#111111] hover:bg-white/5 border border-white/10 text-white font-mono font-black text-[9px] tracking-widest uppercase rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                       >
-                        <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#FAFAFA]" />
                         Verify Pasted String
                       </button>
 
@@ -1062,11 +1062,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="bg-[#181818] p-5 rounded-2xl border border-[#2C2C2E] flex items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+                    <ShieldAlert className="w-4 h-4 text-[#FAFAFA] shrink-0" />
                     <h4 className="font-bold text-sm text-white">Support Override Mode</h4>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                       supportMasterOverrideMode 
-                        ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' 
+                        ? 'bg-white/15 text-[#FAFAFA] border border-white/25' 
                         : 'bg-white/5 text-[#A1A1AA] border border-white/10'
                     }`}>
                       {supportMasterOverrideMode ? 'Active' : 'Disabled'}
@@ -1081,12 +1081,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={toggleSupportMasterMode}
                   className={`w-12 h-6.5 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                    supportMasterOverrideMode ? 'bg-amber-500' : 'bg-white/15'
+                    supportMasterOverrideMode ? 'bg-white' : 'bg-white/15'
                   }`}
                   aria-label="Toggle Support Master Override Mode"
                 >
-                  <div className={`w-4.5 h-4.5 rounded-full bg-slate-950 transition-transform ${
-                    supportMasterOverrideMode ? 'translate-x-5.5' : 'translate-x-0'
+                  <div className={`w-4.5 h-4.5 rounded-full transition-transform ${
+                    supportMasterOverrideMode ? 'translate-x-5.5 bg-[#0A0A0A]' : 'translate-x-0 bg-[#A1A1AA]'
                   }`} />
                 </button>
               </div>
@@ -1100,25 +1100,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {auditLogs.length > 0 && (
                     <button
                       onClick={clearAuditLogs}
-                      className="text-red-400 hover:text-red-300 font-semibold text-xs cursor-pointer transition-colors"
+                      className="text-[#F87171] hover:text-[#FCA5A5] font-semibold text-xs cursor-pointer transition-colors"
                     >
                       Clear Logs
                     </button>
                   )}
                 </div>
 
-                <div className="p-3 bg-[#181818] rounded-xl border border-[#2C2C2E] max-h-56 overflow-y-auto space-y-2 text-xs font-mono text-[#A1A1AA]">
+                <div className="p-3 bg-[#141414] rounded-xl border border-white/[0.08] max-h-56 overflow-y-auto space-y-2 text-xs font-mono text-[#A1A1AA]">
                   {auditLogs.length === 0 ? (
                     <p className="italic text-center py-6 text-[#A1A1AA]">
                       No logged records. Actions like collections or adding properties create tamper-evident audit nodes.
                     </p>
                   ) : (
                     auditLogs.map((log, idx) => (
-                      <div key={idx} className="border-b border-[#2C2C2E] pb-1.5 flex justify-between gap-4 last:border-0">
+                      <div key={idx} className="border-b border-white/[0.08] pb-1.5 flex justify-between gap-4 last:border-0">
                         <span className="text-neutral-300">
                           <span className="text-[#A1A1AA]">[{new Date(log.timestamp).toLocaleTimeString()}]</span> {log.action} - {log.details}
                         </span>
-                        <span className="text-amber-400 font-bold shrink-0">{log.user || 'System'}</span>
+                        <span className="text-[#FAFAFA] font-bold shrink-0">{log.user || 'System'}</span>
                       </div>
                     ))
                   )}

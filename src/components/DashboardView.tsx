@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Property, Tenant, BillHistoryEntry } from '../types';
 import { formatMonthStr, formatCompactSummaryCurrency, getTenantBillingDetails } from '../lib/utils';
 import {
@@ -31,6 +32,7 @@ interface DashboardViewProps {
   onDismissRollover?: () => void;
   onRemindTenant?: (tenant: Tenant) => void;
   onOpenTenant?: (tenantId: string) => void;
+  onSettleTenant?: (tenant: Tenant) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -46,9 +48,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onStartRollover,
   onDismissRollover,
   onRemindTenant,
-  onOpenTenant
+  onOpenTenant,
+  onSettleTenant
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'analytics'>('overview');
+  const [settleTarget, setSettleTarget] = useState<{ tenant: Tenant; outstanding: number } | null>(null);
+
+  useEffect(() => {
+    if (!settleTarget || typeof document === 'undefined') return;
+    document.body.dataset.modalOpen = 'true';
+    return () => {
+      delete document.body.dataset.modalOpen;
+    };
+  }, [settleTarget]);
 
   const currencyFormatter = (val: number) => {
     return rawFormatCurrency ? rawFormatCurrency(val) : `₹${val.toLocaleString('en-IN')}`;
@@ -156,27 +168,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const effectiveTab = hasRealAnalyticsData ? activeTab : 'overview';
 
   return (
-    <div id="dashboard-view-wrapper" className="space-y-4 pb-8 text-left">
-      {/* Compact single-line dismissible rollover warning bar (Home only, when pending) */}
+    <div id="dashboard-view-wrapper" className="space-y-4 pb-[110px] text-left">
+      {/* Compact single-line dismissible rollover banner (Home only, when pending) */}
       {isRolloverPending && (
-        <div className="flex items-center justify-between gap-2 px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-xl text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <RotateCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="text-amber-200 font-medium truncate">
+            <RotateCw className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
+            <span className="text-[#FAFAFA] font-medium truncate">
               Rollover pending for {formatMonthStr(pendingRolloverMonth) || pendingRolloverMonth}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => (onStartRollover ? onStartRollover() : setView('bulk-readings'))}
-              className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-white hover:bg-neutral-200 text-[#0A0A0A] font-bold text-[11px] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               Roll over
             </button>
             {onDismissRollover && (
               <button
                 onClick={onDismissRollover}
-                className="p-1 text-amber-300/80 hover:text-white rounded-md cursor-pointer"
+                className="p-1 text-[#A1A1AA] hover:text-white rounded-md cursor-pointer"
                 aria-label="Dismiss rollover reminder"
                 title="Dismiss"
               >
@@ -190,19 +202,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Top Row: Billing Month badge + Primary CTA + optional Overview/Analytics toggle */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center justify-between sm:justify-start gap-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#161618] border border-[#2C2C2E] rounded-lg text-xs text-white font-semibold">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#141414] border border-white/[0.08] rounded-lg text-xs text-[#FAFAFA] font-semibold">
             <Calendar className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
             <span className="whitespace-nowrap">{formatMonthStr(activeMonth) || 'Current Cycle'}</span>
           </div>
 
           {hasRealAnalyticsData && (
-            <div className="flex items-center gap-0.5 p-0.5 bg-[#161618] border border-[#2C2C2E] rounded-lg shrink-0">
+            <div className="flex items-center gap-0.5 p-0.5 bg-[#141414] border border-white/[0.08] rounded-lg shrink-0">
               <button
                 onClick={() => setActiveTab('overview')}
                 className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   effectiveTab === 'overview'
-                    ? 'bg-white/15 text-white'
-                    : 'text-[#A1A1AA] hover:text-white'
+                    ? 'bg-white/15 text-[#FAFAFA]'
+                    : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
                 }`}
               >
                 Overview
@@ -211,8 +223,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => setActiveTab('analytics')}
                 className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   effectiveTab === 'analytics'
-                    ? 'bg-white/15 text-white'
-                    : 'text-[#A1A1AA] hover:text-white'
+                    ? 'bg-white/15 text-[#FAFAFA]'
+                    : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
                 }`}
               >
                 Analytics
@@ -224,9 +236,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* Single dominant primary CTA */}
         <button
           onClick={() => setView('bulk-readings')}
-          className="w-full sm:w-auto h-10 px-4 bg-white hover:bg-neutral-200 text-[#050505] font-bold text-xs tracking-wide rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+          className="w-full sm:w-auto h-10 px-4 bg-white hover:bg-neutral-200 text-[#0A0A0A] font-bold text-xs tracking-wide rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
         >
-          <Zap className="w-4 h-4 fill-[#050505]" />
+          <Zap className="w-4 h-4 fill-[#0A0A0A]" />
           <span>Enter Readings / Generate Bills</span>
         </button>
       </div>
@@ -235,47 +247,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {effectiveTab === 'overview' ? (
           <motion.div
             key="overview"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             className="space-y-4"
           >
             {/* Compact 2x2 Summary Grid */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
+              <div className="bg-[#141414] p-3.5 sm:p-4 rounded-xl border border-white/[0.08] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Revenue Collected</span>
-                <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-white font-mono tabular-nums tracking-tight mt-1 whitespace-nowrap">
+                <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-[#FAFAFA] font-mono tabular-nums tracking-tight mt-1 whitespace-nowrap">
                   {formatCompactSummaryCurrency(stats.totalRevenue)}
                 </p>
               </div>
 
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
+              <div className="bg-[#141414] p-3.5 sm:p-4 rounded-xl border border-white/[0.08] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Outstanding Dues</span>
-                <p className={`text-[clamp(15px,4.5vw,24px)] font-bold font-mono tabular-nums tracking-tight mt-1 whitespace-nowrap ${stats.outstandingDue > 0 ? 'text-rose-400' : 'text-white'}`}>
+                <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-[#FAFAFA] font-mono tabular-nums tracking-tight mt-1 whitespace-nowrap">
                   {formatCompactSummaryCurrency(stats.outstandingDue)}
                 </p>
               </div>
 
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
+              <div className="bg-[#141414] p-3.5 sm:p-4 rounded-xl border border-white/[0.08] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Occupancy Rate</span>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
-                  <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-white font-mono tabular-nums tracking-tight">
+                  <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-[#FAFAFA] font-mono tabular-nums tracking-tight">
                     {stats.occupancyRate}%
                   </p>
-                  <span className="text-[11px] text-[#A1A1AA] leading-tight whitespace-nowrap">
+                  <span className="text-[11px] text-[#71717A] leading-tight whitespace-nowrap">
                     {stats.occupiedCount} active / {stats.distinctRooms} {stats.distinctRooms === 1 ? 'room' : 'rooms'}
                   </span>
                 </div>
               </div>
 
-              <div className="bg-[#161618] p-3.5 sm:p-4 rounded-xl border border-[#2C2C2E] min-w-0">
+              <div className="bg-[#141414] p-3.5 sm:p-4 rounded-xl border border-white/[0.08] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Collection Rate</span>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
-                  <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-white font-mono tabular-nums tracking-tight">
+                  <p className="text-[clamp(15px,4.5vw,24px)] font-bold text-[#FAFAFA] font-mono tabular-nums tracking-tight">
                     {stats.collectionRate}%
                   </p>
-                  <span className="text-[11px] text-[#A1A1AA] leading-tight whitespace-nowrap">
+                  <span className="text-[11px] text-[#71717A] leading-tight whitespace-nowrap">
                     {stats.paidCurrentBills}/{stats.totalCurrentBills} paid
                   </span>
                 </div>
@@ -286,7 +298,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="grid grid-cols-3 gap-2.5">
               <button
                 onClick={() => setView('tenants')}
-                className="h-11 px-3 bg-[#161618] hover:bg-white/[0.06] border border-[#2C2C2E] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                className="h-11 px-3 bg-[#141414] hover:bg-white/[0.06] border border-white/[0.08] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-[#FAFAFA] transition-colors cursor-pointer"
               >
                 <Users className="w-4 h-4 text-[#A1A1AA] shrink-0" />
                 <span className="truncate">Tenants</span>
@@ -294,7 +306,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <button
                 onClick={() => setView('payments')}
-                className="h-11 px-3 bg-[#161618] hover:bg-white/[0.06] border border-[#2C2C2E] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                className="h-11 px-3 bg-[#141414] hover:bg-white/[0.06] border border-white/[0.08] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-[#FAFAFA] transition-colors cursor-pointer"
               >
                 <DollarSign className="w-4 h-4 text-[#A1A1AA] shrink-0" />
                 <span className="truncate">Collect</span>
@@ -302,7 +314,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <button
                 onClick={() => setView('bulk-readings')}
-                className="h-11 px-3 bg-[#161618] hover:bg-white/[0.06] border border-[#2C2C2E] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                className="h-11 px-3 bg-[#141414] hover:bg-white/[0.06] border border-white/[0.08] rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-[#FAFAFA] transition-colors cursor-pointer"
               >
                 <Zap className="w-4 h-4 text-[#A1A1AA] shrink-0" />
                 <span className="truncate">Meters</span>
@@ -310,13 +322,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Top Outstanding Tenants (max 4 compact rows) */}
-            <div className="bg-[#161618] rounded-xl border border-[#2C2C2E] overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-[#2C2C2E]">
-                <h2 className="text-sm font-semibold text-white">Top Outstanding Tenants</h2>
+            <div className="bg-[#141414] rounded-xl border border-white/[0.08] overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08]">
+                <h2 className="text-sm font-semibold text-[#FAFAFA]">Top Outstanding Tenants</h2>
                 {topOutstandingTenants.length > 0 && (
                   <button
                     onClick={() => setView('tenants')}
-                    className="text-xs text-[#A1A1AA] hover:text-white flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                    className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                   >
                     <span>View all</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -326,43 +338,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               {topOutstandingTenants.length === 0 ? (
                 <div className="px-4 py-6 text-center flex items-center justify-center gap-2 text-xs text-[#A1A1AA]">
-                  <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#FAFAFA] shrink-0" />
                   <span>All balances settled</span>
                 </div>
               ) : (
-                <div className="divide-y divide-[#2C2C2E]">
+                <div className="divide-y divide-white/[0.08]">
                   {topOutstandingTenants.map((t) => (
                     <div
                       key={t.id}
                       onClick={() => (onOpenTenant ? onOpenTenant(t.id) : setView('tenants'))}
-                      className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition-colors cursor-pointer"
+                      className="px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 hover:bg-white/[0.03] transition-colors cursor-pointer"
                     >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white truncate">{t.name}</p>
-                        <p className="text-xs text-[#A1A1AA] truncate">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-[#FAFAFA] break-words">{t.name}</p>
+                        <p className="text-xs text-[#A1A1AA] break-words">
                           Room {t.room} · {t.propertyName}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-sm font-bold text-rose-400 font-mono tabular-nums">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <span className="text-sm font-bold text-[#FAFAFA] font-mono tabular-nums whitespace-nowrap">
                           {currencyFormatter(t.outstanding)}
                         </span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onRemindTenant) {
-                              onRemindTenant(t);
-                            } else {
-                              setView('tenants');
-                            }
-                          }}
-                          className="h-8 px-2.5 bg-white/5 hover:bg-white/20 border border-[#2C2C2E] hover:border-white/35 text-xs font-medium text-[#E4E4E7] hover:text-white rounded-lg flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                          title={`Remind ${t.name}`}
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>Remind</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {onSettleTenant && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSettleTarget({ tenant: t, outstanding: t.outstanding });
+                              }}
+                              className="h-8 px-2.5 bg-white hover:bg-neutral-200 text-[#0A0A0A] text-xs font-semibold rounded-lg flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                              title={`Full Settlement for ${t.name}`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Settle</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onRemindTenant) {
+                                onRemindTenant(t);
+                              } else {
+                                setView('tenants');
+                              }
+                            }}
+                            className="h-8 px-2.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-[#FAFAFA] rounded-lg flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                            title={`Remind ${t.name}`}
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-[#A1A1AA]" />
+                            <span>Remind</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -373,29 +402,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ) : (
           <motion.div
             key="analytics"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             className="space-y-4"
           >
             {/* Real Recovery Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
+              <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Total Billed</span>
-                <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+                <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-[#FAFAFA] font-mono tabular-nums mt-1 whitespace-nowrap">
                   {formatCompactSummaryCurrency(stats.totalRevenue + stats.outstandingDue)}
                 </p>
               </div>
-              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] min-w-0">
+              <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] min-w-0">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Collected</span>
-                <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-white font-mono tabular-nums mt-1 whitespace-nowrap">
+                <p className="text-[clamp(15px,4.2vw,20px)] font-bold text-[#FAFAFA] font-mono tabular-nums mt-1 whitespace-nowrap">
                   {formatCompactSummaryCurrency(stats.totalRevenue)}
                 </p>
               </div>
-              <div className="bg-[#161618] p-3.5 rounded-xl border border-[#2C2C2E] col-span-2 sm:col-span-1">
+              <div className="bg-[#141414] p-3.5 rounded-xl border border-white/[0.08] col-span-2 sm:col-span-1">
                 <span className="text-xs text-[#A1A1AA] font-medium block">Collection Recovery</span>
-                <p className="text-lg font-bold text-white font-mono tabular-nums mt-1">
+                <p className="text-lg font-bold text-[#FAFAFA] font-mono tabular-nums mt-1">
                   {(() => {
                     const totalBilled = stats.totalRevenue + stats.outstandingDue;
                     if (totalBilled <= 0) return '0.0%';
@@ -406,13 +435,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Property Performance */}
-            <div className="bg-[#161618] rounded-xl border border-[#2C2C2E] overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-[#2C2C2E]">
-                <h2 className="text-sm font-semibold text-white">Property Performance</h2>
+            <div className="bg-[#141414] rounded-xl border border-white/[0.08] overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08]">
+                <h2 className="text-sm font-semibold text-[#FAFAFA]">Property Performance</h2>
                 {downloadSummaryCSV && (
                   <button
                     onClick={downloadSummaryCSV}
-                    className="h-8 px-3 bg-white/5 hover:bg-white/10 border border-[#2C2C2E] text-white text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="h-8 px-3 bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[#FAFAFA] text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                     <span>Export CSV</span>
@@ -420,23 +449,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 )}
               </div>
 
-              <div className="divide-y divide-[#2C2C2E]">
+              <div className="divide-y divide-white/[0.08]">
                 {propertyPerformance.length === 0 ? (
                   <p className="text-xs text-[#A1A1AA] text-center py-6">No properties registered.</p>
                 ) : (
                   propertyPerformance.map(p => (
                     <div key={p.id} className="px-4 py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white truncate">{p.name}</p>
+                        <p className="text-sm font-semibold text-[#FAFAFA] truncate">{p.name}</p>
                         <p className="text-xs text-[#A1A1AA]">
                           {p.roomsOccupied} {p.roomsOccupied === 1 ? 'tenant' : 'tenants'} · {p.collectionRate}% cleared
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="text-sm font-bold text-white font-mono tabular-nums">
+                        <p className="text-sm font-bold text-[#FAFAFA] font-mono tabular-nums whitespace-nowrap">
                           {currencyFormatter(p.collected)}
                         </p>
-                        <p className="text-xs text-[#A1A1AA] font-mono tabular-nums">
+                        <p className="text-xs text-[#71717A] font-mono tabular-nums whitespace-nowrap">
                           of {currencyFormatter(p.totalDue)}
                         </p>
                       </div>
@@ -448,6 +477,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Quick Full Settlement Confirmation Modal */}
+      {settleTarget && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => setSettleTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#1A1A1A] border border-white/[0.08] rounded-2xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/[0.08] text-[#FAFAFA] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#FAFAFA]">Full Settlement</h3>
+                <p className="text-sm text-[#A1A1AA] mt-1 leading-relaxed">
+                  Mark <span className="text-[#FAFAFA] font-semibold">{settleTarget.tenant.name}</span> as fully settled for{' '}
+                  <span className="text-[#FAFAFA] font-mono font-bold tabular-nums">
+                    {currencyFormatter(settleTarget.outstanding)}
+                  </span>
+                  ?
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSettleTarget(null)}
+                className="h-9 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-[#FAFAFA] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSettleTenant?.(settleTarget.tenant);
+                  setSettleTarget(null);
+                }}
+                className="h-9 px-4 rounded-xl bg-white hover:bg-neutral-200 text-[#0A0A0A] text-xs font-bold cursor-pointer transition-colors"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

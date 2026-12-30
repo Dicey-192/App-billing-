@@ -770,7 +770,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   }
 
   return (
-    <div className="space-y-3.5 text-left pb-8">
+    <div className="space-y-3.5 text-left pb-[110px]">
       {/* Search & Compact Secondary Controls (no duplicate page title or notification bell) */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
@@ -780,7 +780,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search tenant name or room number..."
-            className="w-full h-10 bg-[#161618] border border-[#2C2C2E] focus:border-white/30 rounded-xl pl-10 pr-9 text-xs font-sans text-white placeholder-[#A1A1AA] focus:outline-none transition-colors"
+            className="w-full h-10 bg-[#141414] border border-white/[0.08] focus:border-white/30 rounded-xl pl-10 pr-9 text-xs font-sans text-[#FAFAFA] placeholder-[#71717A] focus:outline-none transition-colors"
           />
           {searchQuery && (
             <button
@@ -795,7 +795,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
 
         <button
           onClick={() => setTenantModal({ open: true, propertyId: selectedPropertyId !== 'all' ? selectedPropertyId : properties[0]?.id })}
-          className="h-10 w-10 bg-[#161618] hover:bg-white/10 border border-[#2C2C2E] text-white rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          className="h-10 w-10 bg-[#141414] hover:bg-white/10 border border-white/[0.08] text-[#FAFAFA] rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
           title="Add Tenant"
           aria-label="Add Tenant"
         >
@@ -814,7 +814,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
               setBulkTableModal({ open: true });
             }
           }}
-          className="h-10 w-10 bg-[#161618] hover:bg-white/10 border border-[#2C2C2E] text-[#A1A1AA] hover:text-white rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          className="h-10 w-10 bg-[#141414] hover:bg-white/10 border border-white/[0.08] text-[#A1A1AA] hover:text-[#FAFAFA] rounded-xl transition-colors flex items-center justify-center shrink-0 cursor-pointer"
           title="Roll Over Billing Month"
           aria-label="Roll Over Billing Month"
         >
@@ -834,12 +834,12 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                 className={cn(
                   "h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 border",
                   isActive
-                    ? "bg-white text-slate-950 border-white font-semibold"
-                    : "bg-[#161618] border-[#2C2C2E] text-[#A1A1AA] hover:text-white hover:border-white/20"
+                    ? "bg-white text-[#0A0A0A] border-white font-semibold"
+                    : "bg-[#141414] border-white/[0.08] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-white/20"
                 )}
               >
                 <span>{chip.label}</span>
-                <span className={cn("font-mono text-[11px] tabular-nums", isActive ? "text-slate-700" : "text-[#71717A]")}>
+                <span className={cn("font-mono text-[11px] tabular-nums", isActive ? "text-[#3F3F46]" : "text-[#71717A]")}>
                   {chip.count}
                 </span>
               </button>
@@ -850,7 +850,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
             <select
               value={selectedPropertyId}
               onChange={(e) => setSelectedPropertyId(e.target.value)}
-              className="h-8 px-2.5 rounded-lg text-xs font-medium bg-[#161618] border border-[#2C2C2E] text-[#E4E4E7] hover:border-white/20 focus:outline-none cursor-pointer shrink-0"
+              className="h-8 px-2.5 rounded-lg text-xs font-medium bg-[#141414] border border-white/[0.08] text-[#FAFAFA] hover:border-white/20 focus:outline-none cursor-pointer shrink-0"
             >
               <option value="all">All Properties</option>
               {properties.map(p => (
@@ -867,8 +867,8 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
             className={cn(
               "h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 transition-colors",
               allVisibleSelected
-                ? "bg-white/15 border-white/40 text-white hover:bg-white/25"
-                : "bg-[#161618] border-[#2C2C2E] text-[#E4E4E7] hover:border-white/20 hover:text-white"
+                ? "bg-white/15 border-white/40 text-[#FAFAFA] hover:bg-white/25"
+                : "bg-[#141414] border-white/[0.08] text-[#FAFAFA] hover:border-white/20 hover:text-white"
             )}
           >
             <span className={cn(
@@ -951,15 +951,15 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
       )}
 
       {/* Single-Column Compact Tenant List */}
-      <div className="bg-[#161618] rounded-xl border border-[#2C2C2E] overflow-hidden">
+      <div className="bg-[#141414] rounded-xl border border-white/[0.08] overflow-hidden">
         {filteredTenants.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <Users className="w-8 h-8 text-[#A1A1AA] mx-auto opacity-30" />
-            <p className="text-sm font-medium text-white">No tenants match your filters</p>
-            <p className="text-xs text-[#A1A1AA]">Try a different search or filter tab.</p>
+            <p className="text-sm font-medium text-[#FAFAFA]">No tenants match your filters</p>
+            <p className="text-xs text-[#71717A]">Try a different search or filter tab.</p>
           </div>
         ) : (
-          <div className="divide-y divide-[#2C2C2E]">
+          <div className="divide-y divide-white/[0.08]">
             {filteredTenants.map((t) => {
               const isSelected = selectedTenantIds.has(t.id);
               const prop = properties.find(p => p.id === t.propertyId);
@@ -1021,11 +1021,11 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                               ? "bg-white"
                               : isPartial
                                 ? "bg-[#A1A1AA]"
-                                : "bg-rose-500"
+                                : "bg-[#71717A]"
                           )}
                           aria-hidden="true"
                         />
-                        <h4 className="font-semibold text-[14px] text-white leading-snug break-words">
+                        <h4 className="font-semibold text-[14px] text-[#FAFAFA] leading-snug break-words">
                           {t.name}
                         </h4>
                       </div>
@@ -1035,10 +1035,10 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                         {' • '}
                         <span className={cn(
                           isPaid
-                            ? "text-white font-medium"
+                            ? "text-[#FAFAFA] font-medium"
                             : isPartial
                               ? "text-[#D4D4D8]"
-                              : "text-rose-400"
+                              : "text-[#A1A1AA] font-medium"
                         )}>
                           {isPaid ? 'PAID' : isHighArrears ? 'High arrears' : isPartial ? 'Partial' : 'Overdue'}
                         </span>
@@ -1048,10 +1048,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                     {/* Balance + Compact Row Actions */}
                     <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3 shrink-0">
                       <div className="flex items-center gap-2 sm:flex-col sm:items-end sm:gap-0.5">
-                        <span className={cn(
-                          "text-sm sm:text-base font-bold font-mono tabular-nums leading-tight whitespace-nowrap",
-                          remaining <= 0 ? "text-white" : "text-red-500"
-                        )}>
+                        <span className="text-sm sm:text-base font-bold font-mono tabular-nums leading-tight whitespace-nowrap text-[#FAFAFA]">
                           {formatCurrency(remaining)}
                         </span>
                         {paidAmount > 0 && (
@@ -1131,13 +1128,13 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
       <button
         onClick={handleBulkDownload}
         disabled={!handleBulkDownload}
-        className="w-full h-11 px-4 bg-[#161618] hover:bg-white/[0.06] border border-[#2C2C2E] text-white text-xs font-semibold rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
+        className="w-full h-11 px-4 bg-[#141414] hover:bg-white/[0.06] border border-white/[0.08] text-[#FAFAFA] text-xs font-semibold rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
       >
-        <span className="flex items-center gap-2 text-[#E4E4E7] whitespace-nowrap">
+        <span className="flex items-center gap-2 text-[#FAFAFA] whitespace-nowrap">
           <Archive className="w-4 h-4 text-[#A1A1AA] shrink-0" />
           <span>All Receipts Backup</span>
         </span>
-        <span className="flex items-center gap-1.5 text-white font-bold uppercase tracking-wide text-[11px] shrink-0">
+        <span className="flex items-center gap-1.5 text-[#FAFAFA] font-bold uppercase tracking-wide text-[11px] shrink-0">
           <Download className="w-3.5 h-3.5" />
           <span>Download All</span>
         </span>
@@ -1148,10 +1145,11 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
         {settleConfirm.open && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-sm bg-[#161618] border border-white/30 rounded-2xl p-5 shadow-2xl space-y-4"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="w-full max-w-sm bg-[#1A1A1A] border border-white/[0.08] rounded-2xl p-5 shadow-2xl space-y-4"
             >
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 text-white flex items-center justify-center shrink-0">

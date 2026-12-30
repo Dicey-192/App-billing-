@@ -2245,6 +2245,70 @@ export default function App() {
                 onDismissRollover={() => dismissRollover(currentCalendarMonth)}
                 onRemindTenant={shareViaWhatsApp}
                 onOpenTenant={(tid) => navigateTo('tenants', tid)}
+                onSettleTenant={(tenant) => {
+                  const prop = properties.find(p => p.id === tenant.propertyId);
+                  const b = prop ? getTenantBillingDetails(tenant, prop) : null;
+                  const outstanding = b
+                    ? (b.outstanding || b.totalDue)
+                    : (tenant.manualOverrides?.totalDue !== undefined ? tenant.manualOverrides.totalDue : tenant.rent);
+                  const paidAmount = b
+                    ? b.paidAmount
+                    : (tenant.manualOverrides?.paidAmount !== undefined ? tenant.manualOverrides.paidAmount : (tenant.paidAmount || 0));
+                  const remaining = Math.max(0, outstanding - paidAmount);
+                  if (remaining <= 0) return;
+
+                  pushToUndo();
+                  const now = Date.now();
+                  const existingPayments = Array.isArray(tenant.payments) ? [...tenant.payments] : [];
+                  const priorSum = existingPayments.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0);
+
+                  if (paidAmount > priorSum + 0.01) {
+                    existingPayments.push({
+                      id: generateId(),
+                      amount: Math.round((paidAmount - priorSum) * 100) / 100,
+                      date: now,
+                      note: 'Prior Payment Sync',
+                      remainingBalance: remaining
+                    });
+                  }
+
+                  const settledAmount = Math.round(remaining * 100) / 100;
+                  const nextPaid = Math.round((paidAmount + settledAmount) * 100) / 100;
+
+                  existingPayments.push({
+                    id: generateId(),
+                    amount: settledAmount,
+                    date: now,
+                    note: 'Full Settlement',
+                    remainingBalance: 0
+                  });
+
+                  const updates: any = {
+                    payments: existingPayments,
+                    paidAmount: nextPaid,
+                    isPaid: true
+                  };
+                  if (tenant.manualOverrides) {
+                    updates.manualOverrides = {
+                      ...tenant.manualOverrides,
+                      paidAmount: nextPaid,
+                      isPaid: true
+                    };
+                  }
+
+                  updateTenant(tenant.id, updates);
+                  if (addAuditLog) {
+                    addAuditLog(
+                      tenant.id,
+                      tenant.name,
+                      data.activeMonth || 'Current',
+                      'Full Settlement',
+                      formatCurrency(remaining),
+                      formatCurrency(0)
+                    );
+                  }
+                  showToast(`${tenant.name} settled for ${formatCurrency(remaining)}`);
+                }}
               />
             )}
             {currentView === 'tenants' && (

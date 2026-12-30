@@ -185,7 +185,7 @@ const TenantMeterCard = React.memo<TenantMeterCardProps>(({
         <div className="space-y-1.5 p-2.5 bg-black/30 rounded-xl border border-white/5 min-w-0">
           <div className="space-y-0.5">
             <span className="text-xs font-bold text-neutral-300 flex items-center gap-1 whitespace-nowrap">
-              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <Zap className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
               Electricity
             </span>
             <p className="text-[10px] text-neutral-500 font-mono tabular-nums leading-tight">
@@ -200,11 +200,11 @@ const TenantMeterCard = React.memo<TenantMeterCardProps>(({
             onChange={(e) => onChangeReading(t.id, 'elec', e.target.value)}
             onBlur={onBlurReading}
             placeholder={`e.g. ${t.prevElecReading + 10}`}
-            className="w-full min-w-0 px-2.5 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono tabular-nums placeholder-neutral-600 focus:outline-none focus:border-amber-400/50"
+            className="w-full min-w-0 px-2.5 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono tabular-nums placeholder-neutral-600 focus:outline-none focus:border-white/30"
           />
 
           {hasElec && (
-            <p className="text-[10px] text-amber-400 font-mono tabular-nums leading-tight break-words">
+            <p className="text-[10px] text-[#D4D4D8] font-mono tabular-nums leading-tight break-words">
               +{elecUnits} units ({formatCurrency(elecCost)})
             </p>
           )}
@@ -214,7 +214,7 @@ const TenantMeterCard = React.memo<TenantMeterCardProps>(({
         <div className="space-y-1.5 p-2.5 bg-black/30 rounded-xl border border-white/5 min-w-0">
           <div className="space-y-0.5">
             <span className="text-xs font-bold text-neutral-300 flex items-center gap-1 whitespace-nowrap">
-              <Droplets className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <Droplets className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
               Water
             </span>
             <p className="text-[10px] text-neutral-500 font-mono tabular-nums leading-tight">
@@ -229,11 +229,11 @@ const TenantMeterCard = React.memo<TenantMeterCardProps>(({
             onChange={(e) => onChangeReading(t.id, 'water', e.target.value)}
             onBlur={onBlurReading}
             placeholder={`e.g. ${t.prevWaterReading + 5}`}
-            className="w-full min-w-0 px-2.5 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono tabular-nums placeholder-neutral-600 focus:outline-none focus:border-sky-400/50"
+            className="w-full min-w-0 px-2.5 py-2 bg-black/60 border border-white/10 rounded-lg text-sm text-white font-mono tabular-nums placeholder-neutral-600 focus:outline-none focus:border-white/30"
           />
 
           {hasWater && (
-            <p className="text-[10px] text-sky-400 font-mono tabular-nums leading-tight break-words">
+            <p className="text-[10px] text-[#D4D4D8] font-mono tabular-nums leading-tight break-words">
               +{waterUnits} units ({formatCurrency(waterCost)})
             </p>
           )}
@@ -967,8 +967,8 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
           <div className="bg-[#18181B] border border-white/10 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-8">
             {/* Big Title & Header */}
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono">
-                <Calendar className="w-3.5 h-3.5" />
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-[#FAFAFA] border border-white/[0.08] font-mono">
+                <Calendar className="w-3.5 h-3.5 text-[#A1A1AA]" />
                 <span>{effectiveCalendarSystem === 'BS' ? 'Nepali Calendar' : 'Calendar'} Detection: {formatMonthStr(currentCalendarMonth)}</span>
               </div>
               <h2 className="text-3xl sm:text-4xl font-black text-white font-sans tracking-tight">
@@ -1001,7 +1001,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                 <div className="flex items-start gap-3 p-3 bg-white/5 rounded-xl border border-white/5">
-                  <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg shrink-0">
+                  <div className="p-2 bg-white/10 text-[#FAFAFA] rounded-lg shrink-0">
                     <RefreshCw className="w-4 h-4" />
                   </div>
                   <div>
@@ -1011,7 +1011,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 </div>
 
                 <div className="flex items-start gap-3 p-3 bg-white/5 rounded-xl border border-white/5">
-                  <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg shrink-0">
+                  <div className="p-2 bg-white/10 text-[#FAFAFA] rounded-lg shrink-0">
                     <Zap className="w-4 h-4" />
                   </div>
                   <div>
@@ -1021,7 +1021,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 </div>
 
                 <div className="flex items-start gap-3 p-3 bg-white/5 rounded-xl border border-white/5">
-                  <div className="p-2 bg-rose-500/10 text-rose-400 rounded-lg shrink-0">
+                  <div className="p-2 bg-white/10 text-[#FAFAFA] rounded-lg shrink-0">
                     <ShieldCheck className="w-4 h-4" />
                   </div>
                   <div>
@@ -1031,7 +1031,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 </div>
 
                 <div className="flex items-start gap-3 p-3 bg-white/5 rounded-xl border border-white/5">
-                  <div className="p-2 bg-white/10 text-white rounded-lg shrink-0">
+                  <div className="p-2 bg-white/10 text-[#FAFAFA] rounded-lg shrink-0">
                     <Home className="w-4 h-4" />
                   </div>
                   <div>
@@ -1044,13 +1044,13 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
 
             {/* Important Protection: Multiple Rollover Prevention (Safety Rule 2) */}
             {isRolloverCompletedForCurrent ? (
-              <div className="p-4 bg-amber-950/30 border border-amber-500/40 rounded-2xl flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-4 bg-[#141414] border border-white/[0.08] rounded-2xl flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-[#FAFAFA] shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-amber-300">
+                  <p className="text-sm font-bold text-[#FAFAFA]">
                     Rollover already completed for this month. You cannot roll over again.
                   </p>
-                  <p className="text-xs text-amber-200/80">
+                  <p className="text-xs text-[#A1A1AA]">
                     Your active billing month is already synchronized with {formatMonthStr(activeMonth)}. Performing multiple rollovers in the same cycle would duplicate rent charges.
                   </p>
                 </div>
@@ -1378,7 +1378,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                       <span>Elec ({item.elecUnits} U): <strong className="text-white">{formatCurrency(item.elecCost)}</strong></span>
                       <span>Water ({item.waterUnits} U): <strong className="text-white">{formatCurrency(item.waterCost)}</strong></span>
                       {item.openingBalance > 0 && (
-                        <span>Arrears: <strong className="text-amber-400">{formatCurrency(item.openingBalance)}</strong></span>
+                        <span>Arrears: <strong className="text-[#FAFAFA] font-mono tabular-nums">{formatCurrency(item.openingBalance)}</strong></span>
                       )}
                     </div>
                   </div>
@@ -1472,7 +1472,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <Zap className="w-4 h-4 text-amber-400" />
+                      <Zap className="w-4 h-4 text-[#A1A1AA]" />
                       <p className="text-sm font-bold text-white">Electricity Charges</p>
                     </div>
                     <p className="text-xs text-neutral-400 mt-0.5">
@@ -1488,7 +1488,7 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <Droplets className="w-4 h-4 text-sky-400" />
+                      <Droplets className="w-4 h-4 text-[#A1A1AA]" />
                       <p className="text-sm font-bold text-white">Water Charges</p>
                     </div>
                     <p className="text-xs text-neutral-400 mt-0.5">
@@ -1514,12 +1514,12 @@ export const GuidedBillingFlow: React.FC<GuidedBillingFlowProps> = ({
                 )}
 
                 {/* 5. Opening Balance / Arrears */}
-                <div className="p-4 flex items-center justify-between bg-amber-500/5">
+                <div className="p-4 flex items-center justify-between bg-white/[0.02]">
                   <div>
-                    <p className="text-sm font-bold text-amber-300">Previous Arrears / Balance Forward</p>
-                    <p className="text-xs text-amber-200/70">Unpaid dues from previous cycle</p>
+                    <p className="text-sm font-bold text-[#FAFAFA]">Previous Arrears / Balance Forward</p>
+                    <p className="text-xs text-[#A1A1AA]">Unpaid dues from previous cycle</p>
                   </div>
-                  <span className={`text-base font-black font-mono ${activeReviewItem.openingBalance > 0 ? 'text-amber-400' : 'text-neutral-400'}`}>
+                  <span className={`text-base font-black font-mono tabular-nums ${activeReviewItem.openingBalance > 0 ? 'text-[#FAFAFA]' : 'text-[#71717A]'}`}>
                     {formatCurrency(activeReviewItem.openingBalance)}
                   </span>
                 </div>
