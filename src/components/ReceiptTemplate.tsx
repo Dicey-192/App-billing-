@@ -195,23 +195,30 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
       data-subtotal={currentSubtotal}
       data-arrears={additionalCharges}
       data-total-due={totalAmountDue}
-      className="receipt-card w-[520px] max-w-full mx-auto bg-[#FFFFFF] text-[#0A0A0A] rounded-[16px] border border-[#E4E4E7] select-none box-border text-left print:shadow-none print:border-[#E4E4E7] print:bg-[#FFFFFF]"
+      className="receipt-card w-[380px] min-w-[380px] max-w-[380px] mx-auto bg-[#FFFFFF] text-[#0A0A0A] rounded-[16px] border border-[#E5E7EB] select-none box-border text-left print:shadow-none print:border-[#E5E7EB] print:bg-[#FFFFFF]"
       style={{
+        width: '380px',
+        minWidth: '380px',
+        maxWidth: '380px',
         backgroundColor: '#FFFFFF',
         color: '#0A0A0A',
         borderRadius: '16px',
         padding: '24px 20px',
+        height: 'auto',
         boxShadow: '0 2px 12px rgba(10, 10, 10, 0.04)',
         fontFamily: 'Inter, "Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
       }}
     >
-      {/* 1. Header Row: Strict two-column layout (no overlap at any mobile width) */}
-      <div className="flex flex-nowrap items-start justify-between gap-3 sm:gap-4 pb-4 border-b border-[#E4E4E7]">
-        <div className="min-w-0">
+      {/* 1. Header Row */}
+      <div
+        className="flex flex-nowrap items-start justify-between gap-2.5 border-b border-[#E5E7EB]"
+        style={{ paddingBottom: '14px', marginBottom: '18px' }}
+      >
+        <div className="min-w-0 shrink-0">
           <h1
             className="font-bold text-[#0A0A0A] uppercase m-0"
             style={{
-              fontSize: 'clamp(20px, 5.5vw, 26px)',
+              fontSize: '26px',
               lineHeight: 1.1,
               letterSpacing: '-0.02em',
             }}
@@ -219,55 +226,55 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
             STATEMENT
           </h1>
           <p
-            className="text-[12px] font-medium text-[#63636B] font-mono tracking-normal mt-1.5 m-0 leading-snug"
-            style={tabularStyle}
+            className="text-[13px] font-medium text-[#6B7280] font-mono tracking-normal m-0 leading-snug"
+            style={{ ...tabularStyle, marginTop: '4px' }}
           >
             ID: #{receiptId}
           </p>
         </div>
 
-        <div className="text-right shrink-0 pt-0.5">
+        <div className="text-right shrink-0">
           <p
-            className="text-[10px] font-semibold uppercase text-[#71717A] m-0 leading-tight"
-            style={{ letterSpacing: '0.08em' }}
+            className="text-[11px] font-semibold uppercase text-[#6B7280] m-0 leading-tight"
+            style={{ letterSpacing: '0.06em' }}
           >
             DATE OF ISSUE
           </p>
           <p
-            className="text-[10.5px] sm:text-[12px] font-medium text-[#18181B] mt-1.5 m-0 leading-snug whitespace-nowrap"
-            style={tabularStyle}
+            className="text-[11.5px] font-medium text-[#111827] m-0 leading-snug whitespace-nowrap"
+            style={{ ...tabularStyle, marginTop: '6px' }}
           >
             {englishDateStr} &bull; BS {nepaliDateStr}
           </p>
         </div>
       </div>
 
-      {/* 2. Tenant Box: Top-aligned two-column grid with zero clipping or truncation */}
+      {/* 2. Tenant Box */}
       <div
-        className="mt-4 bg-[#F6F6F5] border border-[#E4E4E7] rounded-[12px] grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4"
+        className="bg-[#F6F6F6] border border-[#E5E7EB] rounded-[12px] grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3"
         style={{
-          backgroundColor: '#F6F6F5',
-          padding: '16px',
+          backgroundColor: '#F6F6F6',
+          padding: '16px 18px',
           WebkitPrintColorAdjust: 'exact',
           printColorAdjust: 'exact',
         }}
       >
-        <div className="text-left">
+        <div className="text-left min-w-0">
           <p
-            className="text-[10px] font-semibold uppercase text-[#71717A] m-0 mb-2 leading-tight"
-            style={{ letterSpacing: '0.08em' }}
+            className="text-[11px] font-semibold uppercase text-[#6B7280] m-0 leading-tight"
+            style={{ letterSpacing: '0.06em', marginBottom: '6px' }}
           >
             PREPARED FOR
           </p>
           <h2
-            className="text-[16px] font-bold text-[#0A0A0A] m-0 break-words"
-            style={{ lineHeight: 1.35 }}
+            className="text-[18px] font-bold text-[#0A0A0A] m-0 break-words"
+            style={{ lineHeight: 1.3 }}
           >
             {tenant?.name || 'Tenant'}
           </h2>
           <p
-            className="text-[12px] font-normal text-[#52525B] mt-1 m-0 break-words"
-            style={{ lineHeight: 1.4 }}
+            className="text-[13px] font-normal text-[#52525B] m-0 break-words"
+            style={{ marginTop: '4px', lineHeight: 1.38 }}
           >
             {buildingRoomText}
           </p>
@@ -275,14 +282,14 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
 
         <div className="text-right shrink-0">
           <p
-            className="text-[10px] font-semibold uppercase text-[#71717A] m-0 mb-2 leading-tight"
-            style={{ letterSpacing: '0.08em' }}
+            className="text-[11px] font-semibold uppercase text-[#6B7280] m-0 leading-tight"
+            style={{ letterSpacing: '0.06em', marginBottom: '6px' }}
           >
             BILLING PERIOD
           </p>
           <p
-            className="text-[14px] font-semibold text-[#0A0A0A] uppercase m-0 whitespace-nowrap"
-            style={{ ...tabularStyle, lineHeight: 1.35 }}
+            className="text-[16px] font-bold text-[#0A0A0A] uppercase m-0 whitespace-nowrap"
+            style={{ ...tabularStyle, lineHeight: 1.3 }}
           >
             {billingPeriodText}
           </p>
@@ -291,19 +298,22 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
 
       {/* 3. Section Header: FINANCIAL BREAKDOWN */}
       <p
-        className="mt-6 mb-2 text-[11px] font-semibold uppercase text-[#71717A] leading-none"
-        style={{ letterSpacing: '0.1em' }}
+        className="text-[12px] font-semibold uppercase text-[#6B7280] leading-none"
+        style={{ letterSpacing: '0.08em', margin: '22px 0 8px' }}
       >
         FINANCIAL BREAKDOWN
       </p>
 
-      {/* 4. Line Items (strict monochrome with hairline #F0F0EF dividers) */}
+      {/* 4. Line Items (strict monochrome with hairline #F1F1F1 dividers) */}
       <div>
         {/* 1. Rent */}
-        <div className="flex items-baseline justify-between gap-4 py-[10px] border-b border-[#F0F0EF]">
-          <span className="text-[14px] font-medium text-[#18181B]">Rent</span>
+        <div
+          className="flex items-baseline justify-between gap-3 border-b border-[#F1F1F1]"
+          style={{ padding: '10px 0' }}
+        >
+          <span className="text-[16px] font-medium text-[#111827] leading-[22px]">Rent</span>
           <span
-            className="text-[14px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
+            className="text-[16px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0 leading-[22px]"
             style={tabularStyle}
           >
             {formatRupee(rentVal)}
@@ -311,50 +321,57 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
         </div>
 
         {/* 2. Electricity Fee */}
-        <div className="py-[10px] border-b border-[#F0F0EF]">
-          <div className="flex items-baseline justify-between gap-4">
-            <span className="text-[14px] font-medium text-[#18181B]">Electricity Fee</span>
+        <div className="border-b border-[#F1F1F1]" style={{ padding: '10px 0' }}>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[16px] font-medium text-[#111827] leading-[22px]">
+              Electricity Fee
+            </span>
             <span
-              className="text-[14px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
+              className="text-[16px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0 leading-[22px]"
               style={tabularStyle}
             >
               {formatRupee(elecVal)}
             </span>
           </div>
           <p
-            className="text-[11px] font-normal text-[#71717A] font-mono mt-[2px] m-0 leading-snug text-left"
-            style={tabularStyle}
+            className="text-[12px] font-normal text-[#6B7280] font-mono m-0 text-left break-words"
+            style={{ ...tabularStyle, marginTop: '4px', lineHeight: 1.4 }}
           >
             {elecSubtext}
           </p>
         </div>
 
         {/* 3. Water Fee */}
-        <div className="py-[10px] border-b border-[#F0F0EF]">
-          <div className="flex items-baseline justify-between gap-4">
-            <span className="text-[14px] font-medium text-[#18181B]">Water Fee</span>
+        <div className="border-b border-[#F1F1F1]" style={{ padding: '10px 0' }}>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[16px] font-medium text-[#111827] leading-[22px]">
+              Water Fee
+            </span>
             <span
-              className="text-[14px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
+              className="text-[16px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0 leading-[22px]"
               style={tabularStyle}
             >
               {formatRupee(waterVal)}
             </span>
           </div>
           <p
-            className="text-[11px] font-normal text-[#71717A] font-mono mt-[2px] m-0 leading-snug text-left"
-            style={tabularStyle}
+            className="text-[12px] font-normal text-[#6B7280] font-mono m-0 text-left break-words"
+            style={{ ...tabularStyle, marginTop: '4px', lineHeight: 1.4 }}
           >
             {waterSubtext}
           </p>
         </div>
 
         {/* 4. Additional Charges / Arrears */}
-        <div className="flex items-baseline justify-between gap-4 py-[10px] border-b border-[#F0F0EF]">
-          <span className="text-[14px] font-medium text-[#18181B]">
+        <div
+          className="flex items-baseline justify-between gap-3 border-b border-[#F1F1F1]"
+          style={{ padding: '10px 0' }}
+        >
+          <span className="text-[16px] font-medium text-[#111827] leading-[22px]">
             Additional Charges / Arrears
           </span>
           <span
-            className="text-[14px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
+            className="text-[16px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0 leading-[22px]"
             style={tabularStyle}
           >
             {formatRupee(additionalCharges)}
@@ -362,19 +379,22 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
         </div>
 
         {/* 5. Advance / Prepaid Amount */}
-        <div className="flex items-baseline justify-between gap-4 py-[10px]">
+        <div className="flex items-baseline justify-between gap-3" style={{ padding: '10px 0' }}>
           <div className="min-w-0">
-            <span className="text-[14px] font-medium text-[#18181B] block">
+            <span className="text-[16px] font-medium text-[#111827] block leading-[22px]">
               Advance / Prepaid Amount
             </span>
             {advanceVal > 0 && (
-              <p className="text-[11px] font-normal text-[#71717A] mt-[2px] m-0 leading-snug">
+              <p
+                className="text-[12px] font-normal text-[#6B7280] m-0"
+                style={{ marginTop: '4px', lineHeight: 1.4 }}
+              >
                 Prepaid balance deducted
               </p>
             )}
           </div>
           <span
-            className="text-[14px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0"
+            className="text-[16px] font-semibold text-[#0A0A0A] text-right whitespace-nowrap shrink-0 leading-[22px]"
             style={tabularStyle}
           >
             {advanceVal > 0 ? `-${formatRupee(advanceVal)}` : formatRupee(0)}
@@ -382,29 +402,28 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
         </div>
       </div>
 
-      {/* 5. High-Contrast Obsidian Total Amount Due Box */}
+      {/* 5. High-Contrast Obsidian Total Amount Due Box directly below Advance / Prepaid Amount (16px gap, zero blank void) */}
       <div
-        className="mt-5 bg-[#0A0A0A] text-[#FFFFFF] rounded-[10px] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 overflow-visible"
+        className="bg-[#0A0A0A] text-[#FFFFFF] rounded-[10px] flex items-center justify-between gap-3 overflow-visible"
         style={{
+          marginTop: '16px',
+          padding: '16px 18px',
           backgroundColor: '#0A0A0A',
           color: '#FFFFFF',
           borderRadius: '10px',
-          padding: '16px 18px',
           display: 'flex',
-          flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
-          columnGap: '16px',
-          rowGap: '4px',
+          columnGap: '12px',
           overflow: 'visible',
           WebkitPrintColorAdjust: 'exact',
           printColorAdjust: 'exact',
         }}
       >
         <span
-          className="text-[12px] sm:text-[13px] font-bold uppercase text-[#FFFFFF] whitespace-nowrap shrink-0"
+          className="text-[14px] font-bold uppercase text-[#FFFFFF] whitespace-nowrap shrink-0"
           style={{
-            letterSpacing: '0.05em',
+            letterSpacing: '0.04em',
             lineHeight: 1.25,
             flexShrink: 0,
           }}
@@ -416,7 +435,7 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({
           className="font-extrabold text-[#FFFFFF] text-right whitespace-nowrap overflow-visible ml-auto"
           style={{
             ...tabularStyle,
-            fontSize: 'clamp(16px, 4.5vw, 20px)',
+            fontSize: '22px',
             fontWeight: 800,
             lineHeight: 1.25,
             overflow: 'visible',

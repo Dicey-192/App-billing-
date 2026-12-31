@@ -647,7 +647,7 @@ export default function App() {
       }
 
       // Direct offscreen Canvas render: ~3ms, zero DOM reflow, zero flicker
-      const { blob, data: receiptData } = await renderReceiptToBlob(prop, liveTenant, activeMonth, 2);
+      const { blob, data: receiptData } = await renderReceiptToBlob(prop, liveTenant, activeMonth, 3);
       if (!blob || blob.size === 0) throw new Error('Canvas PNG render failed');
 
       // Validate payment received against billing record
@@ -784,13 +784,15 @@ export default function App() {
         background: #FFFFFF !important;
       }
       .receipt-card {
-        border: none !important;
+        border: 1px solid #E5E7EB !important;
         box-shadow: none !important;
         background: #FFFFFF !important;
-        color: #0F172A !important;
-        padding: 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
+        color: #0A0A0A !important;
+        padding: 24px 20px !important;
+        width: 380px !important;
+        min-width: 380px !important;
+        max-width: 380px !important;
+        margin: 0 auto !important;
       }
     }
   </style>
@@ -868,7 +870,7 @@ export default function App() {
 
         const rendered = chunk.map(({ tenant: t, prop }) => {
           try {
-            const canvas = renderReceiptToCanvas(prop, t, activeMonth, 2, cachedDates);
+            const canvas = renderReceiptToCanvas(prop, t, activeMonth, 3, cachedDates);
             return { tenant: t, canvas };
           } catch (err) {
             console.warn(`Skipping receipt for ${t.name}:`, err);
@@ -2461,7 +2463,7 @@ export default function App() {
       {/* Off-screen Receipt templates isolated outside visible layout (kept for print & WhatsApp share) */}
       <div
         className="fixed top-0 pointer-events-none"
-        style={{ left: '-99999px', width: '520px', opacity: 0, contain: 'strict' }}
+        style={{ left: '-99999px', width: '380px', opacity: 0, contain: 'strict' }}
         aria-hidden="true"
       >
         {tenants.map(t => {
@@ -3427,14 +3429,15 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
       margin: 0 !important;
     }
     .receipt-card {
-      width: 820px !important;
-      max-width: 820px !important;
+      width: 380px !important;
+      min-width: 380px !important;
+      max-width: 380px !important;
       margin: 0 auto !important;
       background: #FFFFFF !important;
-      color: #0F172A !important;
+      color: #0A0A0A !important;
       box-shadow: none !important;
-      border: 1px solid #CBD5E1 !important;
-      padding: 32px !important;
+      border: 1px solid #E5E7EB !important;
+      padding: 24px 20px !important;
     }
   </style>
 </head>
@@ -3545,13 +3548,15 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
         background: #FFFFFF !important;
       }
       .receipt-card {
-        border: none !important;
+        border: 1px solid #E5E7EB !important;
         box-shadow: none !important;
         background: #FFFFFF !important;
-        color: #0F172A !important;
-        padding: 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
+        color: #0A0A0A !important;
+        padding: 24px 20px !important;
+        width: 380px !important;
+        min-width: 380px !important;
+        max-width: 380px !important;
+        margin: 0 auto !important;
       }
     }
   </style>
@@ -3613,7 +3618,7 @@ function _DeprecatedTenantsView({ tenants, properties, selectedPropertyId, setSe
           const prop = propMap.get(tenant.propertyId);
           if (!prop) return { tenant, canvas: null as HTMLCanvasElement | null };
           try {
-            return { tenant, canvas: renderReceiptToCanvas(prop, tenant, activeMonth || 'Current Cycle', 2, cachedDates) };
+            return { tenant, canvas: renderReceiptToCanvas(prop, tenant, activeMonth || 'Current Cycle', 3, cachedDates) };
           } catch (itemErr) {
             console.error(`Failed to render receipt for ${tenant.name}`, itemErr);
             return { tenant, canvas: null as HTMLCanvasElement | null };

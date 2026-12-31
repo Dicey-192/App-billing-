@@ -294,13 +294,14 @@
     }
 
     .receipt-card {
-      border: 1px solid #E4E4E7 !important;
+      border: 1px solid #E5E7EB !important;
       background: #FFFFFF !important;
       color: #0A0A0A !important;
       box-shadow: none !important;
       margin: 0 auto !important;
-      width: 100% !important;
-      max-width: 100% !important;
+      width: 380px !important;
+      min-width: 380px !important;
+      max-width: 380px !important;
       position: static !important;
       padding: 24px 20px !important;
       border-radius: 16px !important;
